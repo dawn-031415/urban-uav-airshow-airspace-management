@@ -1,6 +1,6 @@
 services:
   postgis:
-    image: postgis/postgis:15-3.3   
+    image: postgis/postgis:15-3.3
     container_name: drone_postgis
     environment:
       POSTGRES_DB: work_db
@@ -10,6 +10,36 @@ services:
       - "5432:5432"
     volumes:
       - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gaussdb -d work_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  backend:
+    build:
+      context: ./backend
+      args:
+        # 国内网络环境：走镜像代理与国内源；换环境时改回默认官方源即可
+        BASE_IMAGE: docker.1ms.run/library/python:3.12-slim
+        DEBIAN_MIRROR: mirrors.aliyun.com
+        PIP_INDEX_URL: https://mirrors.aliyun.com/pypi/simple
+    container_name: drone_backend
+    command: python manage.py runserver 0.0.0.0:8000
+    volumes:
+      - ./backend:/app
+    ports:
+      - "8000:8000"
+    environment:
+      DB_HOST: postgis
+      DB_PORT: "5432"
+      DB_NAME: work_db
+      DB_USER: gaussdb
+      DB_PASSWORD: dev_pass
+      DJANGO_DEBUG: "1"
+    depends_on:
+      postgis:
+        condition: service_healthy
 
 volumes:
   pg_data:
