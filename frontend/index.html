@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="城市无人机飞行表演空域管理系统 · 空域与禁飞区区域登记">
+  <title>空域区域登记 · 城市无人机飞行表演空域管理系统</title>
+</head>
+<body>
+
+<!-- ============ 登录 ============ -->
+<section id="loginView" class="login-view">
+  <div class="login-card">
+    <div class="login-brand">
+      <div class="login-mark">空域</div>
+      <h1>城市无人机飞行表演<br>空域管理系统</h1>
+      <p>空域分区 / 禁飞区 · 区域登记工作台</p>
+    </div>
+    <form id="loginForm" class="login-form" autocomplete="on">
+      <label for="loginUsername">账号</label>
+      <input type="text" id="loginUsername" name="username" autocomplete="username"
+             placeholder="请输入账号" required>
+      <label for="loginPassword">密码</label>
+      <input type="password" id="loginPassword" name="password"
+             autocomplete="current-password" placeholder="请输入密码" required>
+      <div id="loginError" class="form-error" hidden></div>
+      <button type="submit" class="primary" id="btnLogin">登录</button>
+    </form>
+    <div class="login-tip">
+      <b>写入权限说明：</b><code>/api/zones/</code> 与 <code>/api/no-fly-zones/</code>
+      的写操作仅审核人员 / 管理员可用；申请者账号可登录查看图层，但提交会返回 403。<br>
+      演示账号：<code>reviewer01 / rev123456</code>、<code>admin01 / adm123456</code>。
+    </div>
+  </div>
+</section>
+
+<!-- ============ 工作台 ============ -->
+<section id="workbenchView" class="workbench" hidden>
+  <header class="topbar">
+    <div class="topbar-title">
+      <span class="topbar-mark">空域</span>
+      <b>区域登记工作台</b>
+      <span class="topbar-sub">WGS84 · EPSG:4326</span>
+    </div>
+    <div class="topbar-right">
+      <span id="mapModeBadge" class="badge"></span>
+      <span id="userBadge" class="user-badge"></span>
+      <button id="btnLogout" class="ghost">退出登录</button>
+    </div>
+  </header>
+
+  <div class="notice">
+    <strong>合规提示：</strong>底图服务商仅限合规白名单，本项目使用高德地图 JS API 2.0（Key 由使用者自行申请，仓库内不含有效 Key）。
+    地图取点为 GCJ-02，落库统一转换为 WGS84。未配置 Key 时自动降级为<strong>无底图坐标画板</strong>（仅经纬度网格，不含底图、国界或行政区划，不是地图产品）。
+    演示坐标一律为虚构值，禁止录入真实军事禁区、涉密单位或未公开敏感坐标。
+  </div>
+
+  <div class="layout">
+    <aside class="panel">
+      <h2>绘制工具</h2>
+      <div class="btns">
+        <button class="primary" id="btnDraw">绘制新区域</button>
+        <button id="btnEdit" disabled>编辑边界</button>
+        <button id="btnFinishEdit" disabled>结束编辑</button>
+        <button class="danger" id="btnDelete" disabled>删除选中</button>
+      </div>
+      <p class="hint" id="mapHint">加载中…</p>
+
+      <h2>区域登记表单</h2>
+      <label for="fKind">登记类别</label>
+      <select id="fKind">
+        <option value="zone">空域分区 AirspaceZone</option>
+        <option value="nofly">禁飞区 NoFlyZone</option>
+      </select>
+      <div class="row">
+        <div data-only="zone">
+          <label for="fCode">分区编号 code（唯一、必填）</label>
+          <input type="text" id="fCode" placeholder="如 ZONE-DEMO-01">
+        </div>
+        <div>
+          <label for="fName">名称（必填）</label>
+          <input type="text" id="fName" placeholder="区域名称">
+        </div>
+      </div>
+      <div data-only="zone">
+        <label for="fZoneType">分区类型 zone_type</label>
+        <select id="fZoneType">
+          <option value="free">可申请区</option>
+          <option value="controlled">管控区</option>
+          <option value="temporary">临时管制区</option>
+        </select>
+      </div>
+      <div class="row" data-only="zone">
+        <div>
+          <label for="fMinAlt">最低真高 m</label>
+          <input type="number" id="fMinAlt" value="0" min="0">
+        </div>
+        <div>
+          <label for="fMaxAlt">最高真高 m（必填）</label>
+          <input type="number" id="fMaxAlt" value="120" min="0">
+        </div>
+      </div>
+      <div data-only="nofly" hidden>
+        <label for="fCategory">禁飞区类别 category</label>
+        <select id="fCategory">
+          <option value="airport">机场净空</option>
+          <option value="military">军事</option>
+          <option value="government">党政机关</option>
+          <option value="crowd">人群密集</option>
+          <option value="other">其他</option>
+        </select>
+      </div>
+      <div class="row" data-only="nofly" hidden>
+        <div>
+          <label for="fBuffer">缓冲距离 buffer_m</label>
+          <input type="number" id="fBuffer" value="0" min="0">
+        </div>
+        <div>
+          <label for="fLegalBasis">划定依据</label>
+          <input type="text" id="fLegalBasis" placeholder="选填">
+        </div>
+      </div>
+      <div class="row" data-only="nofly" hidden>
+        <div>
+          <label for="fEffFrom">生效时间</label>
+          <input type="datetime-local" id="fEffFrom">
+        </div>
+        <div>
+          <label for="fEffTo">失效时间</label>
+          <input type="datetime-local" id="fEffTo">
+        </div>
+      </div>
+      <label for="fDesc" id="fDescLabel">说明 / 备注</label>
+      <textarea id="fDesc" placeholder="选填"></textarea>
+      <label class="inline-label"><input type="checkbox" id="fActive" checked> 启用 is_active</label>
+      <div class="coords" id="coordPreview">尚未选中区域</div>
+      <div class="btns">
+        <button class="primary" id="btnSubmitOne">提交选中到后端</button>
+        <button id="btnSubmitAll">提交全部草稿</button>
+      </div>
+      <p class="hint" id="submitHint">草稿提交成功后会自动从服务端重新拉取图层，形成闭环。</p>
+
+      <h2>本地草稿 <span id="draftCount" class="count">(0)</span></h2>
+      <div class="zones" id="draftList"></div>
+
+      <h2>服务端图层 <span id="serverCount" class="count">(0)</span></h2>
+      <div class="btns"><button id="btnReload">刷新服务端图层</button></div>
+      <div class="zones" id="serverList"></div>
+
+      <h2>数据交换</h2>
+      <div class="btns">
+        <button id="btnExport">导出 WGS84 JSON</button>
+        <button id="btnImport">导入 JSON</button>
+        <input type="file" id="fileImport" accept=".json,application/json" hidden>
+      </div>
+      <p class="hint">导出结构对齐后端 <code>MultiPolygonField(srid=4326)</code>；导入后可继续提交落库。</p>
+    </aside>
+
+    <main id="map" class="map">
+      <div class="map-placeholder" id="mapPlaceholder">
+        <b id="placeholderTitle">正在初始化…</b>
+        <div id="placeholderMsg"></div>
+      </div>
+    </main>
+  </div>
+
+  <div id="statusBar" class="status-bar">正在连接后端…</div>
+</section>
+
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>

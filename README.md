@@ -29,7 +29,13 @@ drone-airspace-system/
 │   ├── audit/                   # 操作日志（只增不改不删）+ 中间件
 │   ├── Dockerfile               # python:3.12-slim + GDAL/GEOS/PROJ
 │   └── requirements.txt
-├── frontend/                    # 前端：airspace-register.html（高德地图区域登记原型，单文件）
+├── frontend/                    # Vite 前端工程（区域登记工作台）
+│   ├── src/api/                 # HTTP 客户端、JWT、空域 CRUD 与载荷转换
+│   ├── src/geo/                 # GCJ-02<->WGS84、GeoJSON 几何工具（纯函数）
+│   ├── src/map/                 # 高德地图 / 无底图画板双适配器
+│   ├── src/views/               # 登录视图、区域登记工作台
+│   ├── tests/ scripts/          # 19 项单测 + HTTP / UI 闭环验证
+│   └── legacy/                  # 归档的单文件原型（仅供参考）
 ├── docker-compose.yml           # postgis + backend 两个服务
 └── start-db.bat                 # 数据库一键启动（Windows）
 ```
@@ -51,16 +57,21 @@ docker compose exec backend python manage.py seed_demo
 
 # 4. 建立后台管理员（若需要独立于 seed 数据的账号）
 docker compose exec backend python manage.py createsuperuser
+
+# 5. 启动前端（另开一个终端）
+cd frontend && npm install && npm run dev
 ```
 
 访问：
 
 | 入口 | 地址 |
 |---|---|
+| 前端区域登记工作台 | http://127.0.0.1:5173/ |
 | Django 后台 | http://localhost:8000/admin/ |
 | API 根路径 | http://localhost:8000/api/ |
-| 地图区域登记原型 | 直接用浏览器打开 `frontend/airspace-register.html`，无需构建 |
 | 数据库 | `localhost:5432` / `work_db` / `gaussdb` / `dev_pass` |
+
+前端用 `reviewer01 / rev123456` 或 `admin01 / adm123456` 登录才能写入区域；申请者账号只读。
 
 ### 演示账号
 
@@ -156,58 +167,86 @@ curl -X POST -H "Authorization: Bearer $TOKEN" .../api/applications/1/submit/
 docker compose exec backend python manage.py test applications -v 2  # 17 项单测（独立测试库）
 docker compose exec backend python manage.py verify_api              # 20 项接口验收（真实库，事务回滚）
 docker compose exec backend python manage.py verify_demo             # 14 项模型层验收
+
+cd frontend
+npm test                       # 19 项前端单测（纯函数，无需后端）
+npm run verify:closure         # 32 项真实 HTTP 闭环（需后端运行）
+npm run verify:ui              # 18 项 jsdom UI 交互闭环（需后端运行）
 ```
 
-## 地图区域登记原型（2026-11-09 新增）
+## 前端工程 · 区域登记工作台（2026-11-09 完成）
 
-项目已在 `frontend/airspace-register.html` 落地单文件原型，基于高德地图 JS API 2.0
-实现空域分区 / 禁飞区的可视化登记，无需构建工具，浏览器直接打开即可。
+`frontend/` 已从单文件原型升级为 Vite 工程，并完成真正的落库闭环。详细文档见
+[frontend/README.md](frontend/README.md)；旧原型归档在 `frontend/legacy/`，不再维护。
 
-### 启用步骤
+```bash
+cd frontend
+npm install
+npm run dev                  # http://127.0.0.1:5173/，/api 由 Vite 代理到 8000
+npm test                     # 19 项单测
+npm run verify:closure       # 32 项真实 HTTP 闭环
+npm run verify:ui            # 18 项 jsdom UI 交互闭环
+```
 
-1. 在[高德开放平台控制台](https://console.amap.com/dev/index)创建应用，添加 **Web 端（JS API）** 类型的 Key；
-   2021-12-02 之后申请的 Key 会同时生成安全密钥 `jscode`，两者必须配对使用。
-2. 为该 Key 配置域名白名单（本地开发可填 `localhost` / `127.0.0.1`）。
-3. 替换文件顶部 JS 中的 `AMAP_KEY` 与 `AMAP_SECURITY_CODE` 两个占位符，刷新页面。
-   未替换时页面只显示"地图待加载"提示，不会发起地图请求。
+### 闭环能力
 
-> 仓库内**不得提交有效 Key**。正式环境须配置 Referer 域名白名单；
-> 商用场景的安全密钥应由后端代理签发，不要明文放在前端 JS 中。
+JWT 登录 → 并发读取 `/api/zones/` 与 `/api/no-fly-zones/`（自动跟随分页）→ 渲染图层
+→ 绘制 / 编辑生成草稿 → `POST` / `PUT` 提交 → 移除本地草稿并重新拉取回读
+→ `DELETE` 删除。401 自动用 refresh 换 access 并重试；申请者账号只读，服务端 403 兜底。
 
-### 原型能力
+提交成功后会**重新拉取服务端图层**，避免出现「服务端一份 + 草稿一份」的重复图层；
+这条是 UI 闭环验证抓出来的真实缺陷，已修复并纳入回归。
 
-| 能力 | 说明 |
-|---|---|
-| 绘制与编辑 | `MouseTool` 点选绘制多边形，`PolygonEditor` 拖动顶点调整边界 |
-| 区域登记 | 左侧表单字段对齐 `AirspaceZone` / `NoFlyZone`：编号、名称、类型、高度区间、缓冲区、启用状态等，支持多区域列表管理 |
-| 导出 | 导出 WGS84（EPSG:4326）`MultiPolygon` GeoJSON，可直接作为接口层请求体 |
-| 回导 | 导入上述 JSON，转换回 GCJ-02 后在地图上复现，便于复核边界 |
+### 双模式地图与合规
 
-### 与后端的衔接与限制
+| 模式 | 触发条件 | 坐标链路 |
+|---|---|---|
+| 高德地图 JS API 2.0 | 配置了有效 Key + 安全密钥 | 取点 GCJ-02 → `gcj02ToWgs84()` → 落库 WGS84；回读再转 GCJ-02 显示 |
+| 无底图坐标画板 | 未配置 Key 或地图加载失败 | 直接按 WGS84 录入 |
 
-- **坐标链路**：高德取点为 GCJ-02 → 前端 `gcj02ToWgs84()` 迭代反算 → 导出 WGS84；
-  后端 `MultiPolygonField(srid=4326)` 只接收 WGS84。高德官方 Web 服务只提供
-  WGS84 → GCJ-02 单向转换，反向由本原型自行实现，已用 `116.3912, 39.9075`
-  验证可精确往返（误差 0）。
-- **落库通道已打通**：接口层提供 `/api/zones/` 与 `/api/no-fly-zones/` 的写入端点，
-  边界字段直接接收原型导出的 GeoJSON；写操作限审核人员 / 管理员。
-  原型目前仍是纯静态页面，尚未发起这些请求，接入工作属于前端工程阶段。
-- **后台控件合规隐患**：`backend/airspace/admin.py` 两个 Admin 继承 `GISModelAdmin`，
-  Django 默认配 `OSMWidget`，底图为 OpenStreetMap 瓦片，**不在国内地图合规白名单内**。
-  区域登记请统一走本原型或 API；后台这两个控件后续改为只读或替换为合规底图。
+1. 在[高德开放平台控制台](https://console.amap.com/dev/index)申请 **Web 端（JS API）** Key
+   与配对的安全密钥 `jscode`，配置 Referer 域名白名单（`localhost` / `127.0.0.1`）。
+2. `cp frontend/.env.example frontend/.env.local`，填入 `VITE_AMAP_KEY` 与
+   `VITE_AMAP_SECURITY_CODE`。`.env.local` 已被忽略，仓库内不含任何有效 Key。
+3. **不配置也能完整使用**：自动降级为无底图坐标画板（仅经纬度网格，不含底图瓦片、
+   国界、行政区划或地名，不是地图产品），绘制 → 提交 → 回读链路完全可用。
+
+> 生产环境的安全密钥应由后端代理签发，不要明文放在前端 JS 中。
+
+### 字段对齐（原型迁入时修正）
+
+旧原型把禁飞区备注也写成 `description`，而 `NoFlyZone` 实际字段是 `remark`，
+直接提交会被 DRF 静默忽略。工程化后统一映射为 `remark`，并补齐 `legal_basis`
+与生效 / 失效时间（`datetime-local` → ISO8601）。内部几何统一用**未闭合的 WGS84
+顶点环**表示，只有生成请求体时才闭合成 `MultiPolygon`。
 
 ### 地图合规约定
 
 - 底图服务商仅限合规白名单（腾讯地图、高德地图、百度地图、天地图）；本项目选用高德地图。
-- 不内置任何有效 Key；Key 与安全密钥由使用者自行申请并替换占位符。
+- 不内置任何有效 Key；Key 与安全密钥由使用者自行申请并通过环境变量注入。
 - 演示坐标一律为虚构值，禁止录入真实军事禁区、涉密单位或未公开敏感坐标。
 - 涉及个人信息的位置数据不得采集、存储或公开发布。
+- `backend/airspace/admin.py` 的 `GISModelAdmin` 默认 `OSMWidget` 底图**不在合规白名单内**，
+  区域登记请统一走前端工作台或 API；后台控件后续改为只读或替换为合规底图。
+
+### 验收结果
+
+| 项目 | 结果 |
+|---|---|
+| `npm test` | 19 / 19 |
+| `npm run verify:closure` | 32 / 32（登录、读取、新增、修改、403 权限、刷新、删除、无残留） |
+| `npm run verify:ui` | 18 / 18（jsdom 模拟绘制 → 填表 → 提交 → 真实落库 → 回读渲染 → 登出） |
+| `npm run build` | 16 模块，28.84 KB JS / 7.36 KB CSS |
+| Vite dev + 代理 | 首页 200、未认证 401、登录后 `zones` 200 |
+
+两个验证脚本只删除自己本次创建的记录，可重复运行；`API_BASE` 可覆盖后端地址。
 
 ## 开发约定（改代码前必读）
 
-- **坐标系**：全库 WGS84（EPSG:4326）。前端高德地图是 GCJ-02，
-  取点后必须转 WGS84 再提交；后端只接收 WGS84。转换实现见 `frontend/airspace-register.html`。
-  接口层通过 `airshow.fields.GeometryField` 统一做 GeoJSON 读写。
+- **坐标系**：全库 WGS84（EPSG:4326）。前端高德地图是 GCJ-02，取点后必须转
+  WGS84 再提交；转换实现见 `frontend/src/geo/coord.js`（纯函数，有单测）。
+  接口层通过 `airshow.fields.GeometryField` 统一做 GeoJSON 读写；
+  前端几何工具见 `frontend/src/geo/geometry.js`，内部一律用未闭合的 WGS84 顶点环。
 - **状态机**：状态只能通过 `applications.services.transition.transition()` 变更，
   禁止 `queryset.update(status=...)`，后台表单中状态字段已置为只读。
 - **冲突检测**：`check_conflicts()` 是纯读函数，可独立单元测试；
@@ -236,9 +275,10 @@ docker compose exec backend python manage.py verify_demo             # 14 项模
 
 - [x] 接口层：JWT、申请 CRUD、冲突预检与提交、审核批复、空域/禁飞区 GeoJSON 写入
 - [x] `check_conflicts()` 基础单测（C-01 / C-06 / C-08 场景已覆盖）
+- [x] 前端工程：原型迁入 Vite，接通 JWT 登录与 `/api/zones/`、
+      `/api/no-fly-zones/` 写入，完成绘制 → 落库 → 回读闭环
 - [ ] 补齐 C-02 ~ C-05、C-07 的规则级单元测试
-- [ ] 前端工程：把 `frontend/airspace-register.html` 迁入 Vite 工程，调用登录与
-      `/api/zones/`、`/api/no-fly-zones/` 写入端点完成真正落库
+- [ ] 前端申请单页面：对接 `/api/applications/` 的草稿、冲突预检、提交与审核台
 - [ ] `backend/airspace/admin.py` 的 `GISModelAdmin` 默认 `OSMWidget` 底图不合规，
       改为只读或替换为合规底图
 - [ ] `docker-compose.yml` 中 `backend` 的启动命令改为 gunicorn（生产）
