@@ -149,7 +149,7 @@ class Command(BaseCommand):
 
     def _new_app(self, applicant, zone, area, start, end, *, altitude, no):
         return FlightApplication.objects.create(
-            application_no=no or "",
+            application_no=no or None,
             applicant=applicant,
             title="自测申请",
             zone=zone,

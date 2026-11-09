@@ -1,0 +1,139 @@
+"""飞行申请单的读写序列化。
+
+几何字段用 GeoJSON 表达（WGS84）；草稿不必提供受理编号。
+"""
+from django.contrib.gis.geos import MultiPolygon, Point
+from rest_framework import serializers
+
+from airshow.fields import GeometryField
+from .models import Attachment, DroneInfo, FlightApplication, ReviewRecord
+
+
+class DroneInfoSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = DroneInfo
+        fields = [
+            "id", "model_name", "quantity", "max_takeoff_weight_g",
+            "operator_name", "operator_license_no", "operator_phone", "remark",
+        ]
+        read_only_fields = ["id"]
+
+
+class AttachmentSerializer(serializers.ModelSerializer):
+    category_display = serializers.CharField(
+        source="get_category_display", read_only=True)
+
+    class Meta:
+        model = Attachment
+        fields = [
+            "id", "category", "category_display", "file", "original_name",
+            "size_bytes", "mime_type", "uploaded_at",
+        ]
+        read_only_fields = fields
+
+
+class ReviewRecordSerializer(serializers.ModelSerializer):
+    reviewer_name = serializers.CharField(source="reviewer.real_name", read_only=True)
+    action_display = serializers.CharField(
+        source="get_action_display", read_only=True)
+
+    class Meta:
+        model = ReviewRecord
+        fields = [
+            "id", "action", "action_display", "opinion", "reviewer",
+            "reviewer_name", "status_before", "status_after", "decided_at",
+        ]
+        read_only_fields = fields
+
+
+class FlightApplicationSerializer(serializers.ModelSerializer):
+    flight_area = GeometryField(expected=MultiPolygon, required=False,
+                                allow_null=True)
+    center_point = GeometryField(expected=Point, required=False,
+                                 allow_null=True)
+    drones = DroneInfoSerializer(many=True, required=False)
+    attachments = AttachmentSerializer(many=True, read_only=True)
+    reviews = ReviewRecordSerializer(many=True, read_only=True)
+    applicant = serializers.PrimaryKeyRelatedField(read_only=True)
+    applicant_info = serializers.SerializerMethodField()
+    zone_info = serializers.SerializerMethodField()
+    status_display = serializers.CharField(
+        source="get_status_display", read_only=True)
+    purpose_display = serializers.CharField(
+        source="get_purpose_display", read_only=True)
+
+    class Meta:
+        model = FlightApplication
+        fields = [
+            "id", "application_no", "title", "purpose", "purpose_display",
+            "description", "applicant", "applicant_info", "zone", "zone_info",
+            "flight_area", "center_point", "radius_m",
+            "start_time", "end_time", "max_altitude_m", "drone_total",
+            "status", "status_display", "conflict_level", "conflict_snapshot",
+            "submitted_at", "decided_at", "created_at", "updated_at",
+            "drones", "attachments", "reviews",
+        ]
+        read_only_fields = [
+            "id", "application_no", "applicant", "status", "conflict_level",
+            "conflict_snapshot", "submitted_at", "decided_at",
+            "created_at", "updated_at",
+        ]
+
+    def get_applicant_info(self, obj):
+        user = obj.applicant
+        if user is None:
+            return None
+        return {"id": user.pk, "username": user.username,
+                "real_name": user.real_name, "role": user.role}
+
+    def get_zone_info(self, obj):
+        if obj.zone_id is None:
+            return None
+        return {"id": obj.zone_id, "code": obj.zone.code, "name": obj.zone.name}
+
+    def _effective(self, attrs, key):
+        """局部更新时，未提交的字段回退到实例上的原值。"""
+        if key in attrs:
+            return attrs[key]
+        return getattr(self.instance, key, None) if self.instance else None
+
+    def validate(self, attrs):
+        start = self._effective(attrs, "start_time")
+        end = self._effective(attrs, "end_time")
+        if start and end and end <= start:
+            raise serializers.ValidationError(
+                {"end_time": "结束时间必须晚于起飞时间"})
+
+        altitude = self._effective(attrs, "max_altitude_m")
+        if altitude is not None and altitude <= 0:
+            raise serializers.ValidationError(
+                {"max_altitude_m": "最高真高必须大于 0 米"})
+
+        area = self._effective(attrs, "flight_area")
+        center = self._effective(attrs, "center_point")
+        radius = self._effective(attrs, "radius_m")
+        has_area = area is not None
+        has_circle = center is not None and (radius or 0) > 0
+        if not has_area and not has_circle:
+            raise serializers.ValidationError(
+                {"flight_area": "需提供 flight_area，或同时提供 center_point 与 radius_m"})
+        return attrs
+
+    def create(self, validated_data):
+        drones = validated_data.pop("drones", [])
+        application = FlightApplication.objects.create(**validated_data)
+        for item in drones:
+            DroneInfo.objects.create(application=application, **item)
+        return application
+
+    def update(self, instance, validated_data):
+        drones = validated_data.pop("drones", None)
+        for key, value in validated_data.items():
+            setattr(instance, key, value)
+        instance.save()
+        if drones is not None:
+            # 草稿阶段的机型资料按提交内容全量替换
+            instance.drones.all().delete()
+            for item in drones:
+                DroneInfo.objects.create(application=instance, **item)
+        return instance

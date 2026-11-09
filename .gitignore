@@ -34,3 +34,7 @@ Thumbs.db
 node_modules/
 dist/
 .vite/
+
+# ---- 本地产物 / 工具数据 ----
+/output/
+/.workbuddy/

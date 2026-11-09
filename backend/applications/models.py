@@ -20,7 +20,10 @@ class FlightApplication(models.Model):
         TRAINING = "training", "训练"
         OTHER = "other", "其他"
 
-    application_no = models.CharField("受理编号", max_length=24, unique=True)
+    # 草稿阶段不占用正式受理编号：PostgreSQL 下 unique 允许多个 NULL，
+    # 提交时由 transition 生成 FA+日期+流水号后回填。
+    application_no = models.CharField("受理编号", max_length=24, unique=True,
+                                      null=True, blank=True)
     applicant = models.ForeignKey(settings.AUTH_USER_MODEL,
                                   on_delete=models.PROTECT,
                                   related_name="applications")

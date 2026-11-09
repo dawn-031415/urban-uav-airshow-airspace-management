@@ -54,7 +54,8 @@ def transition(application, action: str, *, actor=None, opinion: str = "",
 
     if action == "submit":
         application.submitted_at = timezone.now()
-        application.application_no = application.application_no or _next_no()
+        if not application.application_no:
+            application.application_no = _next_no()
     elif action in ("approve", "reject"):
         application.decided_at = timezone.now()
         ReviewRecord.objects.create(
@@ -66,8 +67,12 @@ def transition(application, action: str, *, actor=None, opinion: str = "",
             status_after=application.status,
         )
     if commit:
-        application.save(update_fields=["status", "submitted_at", "decided_at",
-                                        "updated_at"])
+        # 必须包含 application_no 与冲突快照：submit 前由调用方写回内存对象，
+        # 若漏掉这些字段，编号和 conflict_snapshot 只活在内存里不会落库。
+        application.save(update_fields=[
+            "status", "application_no", "conflict_level", "conflict_snapshot",
+            "zone", "submitted_at", "decided_at", "updated_at",
+        ])
     return application
 
 
