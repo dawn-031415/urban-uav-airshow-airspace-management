@@ -26,6 +26,7 @@ function loadScript(src) {
 export function createAmapAdapter({ container, credentials, center, callbacks }) {
   let AMap = null;
   let map = null;
+  let mapDiv = null;
   let mouseTool = null;
   let editor = null;
   let polygons = new Map();   // key -> AMap.Polygon
@@ -46,7 +47,14 @@ export function createAmapAdapter({ container, credentials, center, callbacks })
       version: '2.0',
       plugins: ['AMap.MouseTool', 'AMap.PolygonEditor'],
     });
-    map = new AMap.Map(container, {
+    // 高德 JS API 要求地图容器必须是 div；上层传入的 #map 是 <main>，
+    // 直接传会抛 "Map container div not exist" 并触发降级。这里在适配器
+    // 内部铺一层填满的 div 作为真正的地图容器，页面结构保持不变。
+    mapDiv = document.createElement('div');
+    mapDiv.style.position = 'absolute';
+    mapDiv.style.inset = '0';
+    container.appendChild(mapDiv);
+    map = new AMap.Map(mapDiv, {
       zoom: 11,
       center: toGcj02Path([center])[0],
       viewMode: '2D',
@@ -142,6 +150,9 @@ export function createAmapAdapter({ container, credentials, center, callbacks })
     finishDraw();
     if (map) map.destroy();
     map = null;
+    // 初始化失败触发降级时也必须移除，避免空 div 残留在 grid 画板里
+    mapDiv?.remove();
+    mapDiv = null;
   }
 
   return {

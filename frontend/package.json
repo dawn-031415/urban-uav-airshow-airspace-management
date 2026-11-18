@@ -6,11 +6,16 @@
   "description": "城市无人机飞行表演空域管理系统 · 空域区域登记前端",
   "scripts": {
     "dev": "vite",
+    "start": "vite --open",
     "build": "vite build",
     "preview": "vite preview",
     "test": "node --test",
     "verify:closure": "node scripts/verify-closure.mjs",
-    "verify:ui": "node scripts/verify-ui.mjs"
+    "verify:ui": "node scripts/verify-ui.mjs",
+    "verify:flow": "node scripts/verify-flow.mjs",
+    "verify:boot": "node scripts/verify-boot.mjs",
+    "verify:console": "node scripts/verify-console.mjs",
+    "capture:flow": "node scripts/capture-flow.mjs"
   },
   "devDependencies": {
     "jsdom": "^31.0.0",

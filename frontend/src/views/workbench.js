@@ -113,13 +113,19 @@ export function mountWorkbench({ auth, areaService, config, mapMode, onLogout })
     const state = document.createElement('span');
     state.className = `tag state${area.serverId ? ' saved' : ''}`;
     state.textContent = area.serverId ? `#${area.serverId}` : '草稿';
-    title.append(tag, state, document.createTextNode(area.attrs.name || '(未命名)'));
+    const name = document.createElement('span');
+    name.className = 'zone-name';
+    name.textContent = area.attrs.name || '(未命名)';
+    title.append(tag, state, name);
 
     const meta = document.createElement('div');
     meta.className = 'm';
-    meta.textContent = `${area.ring.length} 个顶点 · 约 ${formatAreaKm2(area.ring)} km² · `
-      + `${area.attrs.is_active ? '启用' : '停用'} · `
-      + (area.serverId ? '已落库' : '未提交');
+    const line1 = document.createElement('div');
+    line1.textContent = `${area.ring.length} 个顶点 · 约 ${formatAreaKm2(area.ring)} km²`;
+    const line2 = document.createElement('div');
+    line2.textContent = `${area.attrs.is_active ? '启用' : '停用'} · `
+      + (area.serverId ? '已落库至服务端' : '未提交，待同步');
+    meta.append(line1, line2);
 
     item.append(title, meta);
     item.addEventListener('click', () => selectArea(area.key));
@@ -134,7 +140,7 @@ export function mountWorkbench({ auth, areaService, config, mapMode, onLogout })
       box.replaceChildren();
       if (!list.length) {
         const hint = document.createElement('div');
-        hint.className = 'hint';
+        hint.className = 'empty-state';
         hint.textContent = emptyText;
         box.appendChild(hint);
         return;
@@ -176,11 +182,39 @@ export function mountWorkbench({ auth, areaService, config, mapMode, onLogout })
     $('btnSubmitAll').disabled = !canWrite() || !areas.some(x => !x.serverId);
   }
 
+  function updateStats() {
+    const total = $('statTotal');
+    if (!total) return;                       // 兼容精简 DOM / 测试宿主
+    total.textContent = String(areas.length);
+    $('statDrafts').textContent = String(areas.filter(a => !a.serverId).length);
+    const a = active();
+    $('statSelected').textContent = a ? (a.kind === 'zone' ? '空域' : '禁飞') : '—';
+  }
+
+  function renderUserBadge(info) {
+    const badge = $('userBadge');
+    if (!badge) return;
+    const name = info.real_name || info.username || '用户';
+    const role = info.role_display || info.role || '未分组';
+    const writable = canWrite();
+    const avatar = document.createElement('span');
+    avatar.className = 'user-avatar';
+    avatar.dataset.initial = name.slice(0, 1).toUpperCase();
+    avatar.setAttribute('aria-hidden', 'true');
+    const label = document.createElement('span');
+    label.textContent = `${name} · ${role}${writable ? '' : '（只读）'}`;
+    const chip = document.createElement('span');
+    chip.className = `user-role${writable ? '' : ' ro'}`;
+    chip.textContent = writable ? '可写' : '只读';
+    badge.replaceChildren(avatar, label, chip);
+  }
+
   function refreshUI() {
     renderLists();
     renderCoords();
     renderMap();
     updateButtons();
+    updateStats();
   }
 
   /* ---------------- 服务端同步 ---------------- */
@@ -430,9 +464,11 @@ export function mountWorkbench({ auth, areaService, config, mapMode, onLogout })
     badge.textContent = result.mode === 'amap'
       ? '高德地图 JS API 2.0' : '无底图坐标画板（降级）';
     badge.className = `badge${result.mode === 'grid' ? ' grid' : ''}`;
+    // 降级原因可能被随后的只读提示覆盖，挂在徽标 title 上便于排查
+    badge.title = result.fallbackReason || '';
     $('mapHint').textContent = result.mode === 'amap'
       ? '地图上逐点单击、双击结束；拖动顶点编辑。取点为 GCJ-02，提交时自动转 WGS84。'
-      : '未配置高德 Key，启用无底图坐标画板：左键逐点绘制、双击或右键结束、拖动顶点编辑；坐标直接按 WGS84 录入。';
+      : '高德地图未配置或加载失败，已启用无底图坐标画板：左键逐点绘制、双击或右键结束、拖动顶点编辑；坐标直接按 WGS84 录入。';
     $('mapPlaceholder').hidden = true;
     if (result.fallbackReason) setStatus(result.fallbackReason, 'error');
   }
@@ -441,8 +477,7 @@ export function mountWorkbench({ auth, areaService, config, mapMode, onLogout })
     user = userInfo;
     $('loginView').hidden = true;
     $('workbenchView').hidden = false;
-    $('userBadge').textContent = `${userInfo.real_name || userInfo.username} · `
-      + `${userInfo.role_display || userInfo.role}${canWrite() ? '' : '（只读）'}`;
+    renderUserBadge(userInfo);
     syncKindVisibility();
 
     if (!adapter) {

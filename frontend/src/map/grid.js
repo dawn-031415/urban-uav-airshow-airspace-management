@@ -11,7 +11,8 @@
 import { validateRing } from '../geo/geometry.js';
 
 const NS = 'http://www.w3.org/2000/svg';
-const COLOR = { zone: '#1565C0', nofly: '#C62828' };
+// 深色画板底上使用高亮描边色，保证图形与网格的对比度
+const COLOR = { zone: '#4DA3FF', nofly: '#FF6B6B' };
 
 function el(tag, attrs = {}, parent = null) {
   const node = document.createElementNS(NS, tag);
@@ -175,9 +176,9 @@ export function createGridAdapter({ container, center, span, callbacks }) {
     legend.className = 'grid-legend';
     legend.innerHTML = '<b>无底图坐标画板</b><br>'
       + '仅经纬度网格，不含底图 / 国界 / 行政区划，不是地图产品。<br>'
-      + '左键逐点绘制 · 双击或右键结束 · 拖动顶点编辑边界<br>'
-      + '<span style="color:#1565C0">■</span> 空域分区　'
-      + '<span style="color:#C62828">■</span> 禁飞区　虚线 = 已落库';
+      + '<span style="color:#4DA3FF">■</span> 空域分区　'
+      + '<span style="color:#FF6B6B">■</span> 禁飞区<br>'
+      + '<span style="color:#7FB4DC">虚线边框 = 已落库图层</span>';
     container.appendChild(legend);
     renderAll();
     return 'grid';

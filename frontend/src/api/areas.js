@@ -120,7 +120,7 @@ export function validateArea(area) {
 }
 
 /** 把分页 next 的绝对 URL 归一化成相对 baseUrl 的路径。 */
-function normalizeNext(next, baseUrl) {
+export function normalizeNext(next, baseUrl) {
   if (!next) return null;
   try {
     const u = new URL(next, 'http://proxy.invalid');
@@ -137,7 +137,8 @@ function normalizeNext(next, baseUrl) {
   }
 }
 
-async function listPaged(client, path, baseUrl) {
+/** 跟随 DRF 分页 next 拉取全部结果；申请单视图复用同一实现。 */
+export async function listPaged(client, path, baseUrl) {
   const out = [];
   let url = path;
   let guard = 0;

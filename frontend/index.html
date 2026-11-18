@@ -3,34 +3,200 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0B1F36">
   <meta name="description" content="城市无人机飞行表演空域管理系统 · 空域与禁飞区区域登记">
   <title>空域区域登记 · 城市无人机飞行表演空域管理系统</title>
+
+  <!--
+    启动兜底样式：完全独立于 styles.css / ES Module。
+    直接双击 index.html（file://）时，浏览器会拦截 module 脚本与 CSS import，
+    此时用这一层自包含样式盖住「无样式的残页」，给出可操作的启动指引。
+  -->
+  <style data-boot-guide>
+    #bootGuide[hidden] { display: none !important; }
+    .boot-guide-on body { margin: 0; min-height: 100vh; background: #0B1F36; }
+    .boot-guide-on body > section, .boot-guide-on body > #toast { display: none !important; }
+    #bootGuide {
+      position: fixed; inset: 0; z-index: 2147483000; overflow: auto;
+      display: flex; align-items: center; justify-content: center; padding: 28px 18px;
+      box-sizing: border-box; color: #E8F4FF;
+      background: radial-gradient(circle at 18% 12%, #123A60 0%, #0B1F36 55%, #071426 100%);
+      font: 14px/1.7 "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+    }
+    #bootGuide * { box-sizing: border-box; }
+    .boot-guide-card {
+      width: min(620px, 100%); padding: 32px 34px 24px; border-radius: 18px;
+      background: rgba(255, 255, 255, .055);
+      border: 1px solid rgba(125, 211, 252, .28);
+      box-shadow: 0 24px 80px rgba(0, 0, 0, .42);
+    }
+    .boot-guide-badge {
+      display: inline-block; padding: 3px 11px; border-radius: 999px;
+      font-size: 12px; letter-spacing: .08em; color: #7DD3FC;
+      background: rgba(56, 189, 248, .13); border: 1px solid rgba(125, 211, 252, .3);
+    }
+    #bootGuide h1 { margin: 16px 0 10px; color: #FFF; font-size: 22px; line-height: 1.4; font-weight: 700; }
+    .boot-guide-reason { margin: 0 0 20px; color: #C4DCF2; }
+    .boot-guide-steps { display: grid; gap: 12px; margin: 0 0 22px; padding: 0; list-style: none; }
+    .boot-guide-step { display: flex; gap: 12px; align-items: flex-start; }
+    .boot-guide-step > b {
+      flex: 0 0 24px; height: 24px; display: grid; place-items: center;
+      border-radius: 50%; background: #1D6FE8; color: #FFF; font-size: 12px;
+    }
+    .boot-guide-step span { display: block; color: #D6E9FA; }
+    #bootGuide code {
+      font: 12px/1.6 Consolas, "Courier New", monospace; color: #9FE8FF;
+      background: rgba(6, 20, 38, .6); border: 1px solid rgba(125, 211, 252, .16);
+      border-radius: 5px; padding: 2px 6px;
+    }
+    .boot-guide-step code { display: inline-block; margin-top: 6px; }
+    .boot-guide-primary {
+      display: block; padding: 12px 18px; border-radius: 10px; text-align: center;
+      text-decoration: none; font-weight: 700; color: #06203A;
+      background: linear-gradient(135deg, #7DD3FC, #38BDF8);
+    }
+    .boot-guide-primary:hover { filter: brightness(1.08); }
+    .boot-guide-status { min-height: 20px; margin: 12px 0 18px; font-size: 13px; color: #F5D591; }
+    .boot-guide-foot {
+      display: flex; gap: 14px; align-items: center; flex-wrap: wrap;
+      border-top: 1px solid rgba(125, 211, 252, .16); padding-top: 16px;
+      font-size: 12px; color: #93B2CE;
+    }
+    .boot-guide-ghost {
+      padding: 7px 14px; border-radius: 8px; cursor: pointer; font-size: 12px;
+      background: transparent; color: #CFE8FB; border: 1px solid rgba(125, 211, 252, .42);
+    }
+    .boot-guide-ghost:hover { background: rgba(125, 211, 252, .12); }
+    @media (max-width: 560px) {
+      .boot-guide-card { padding: 24px 20px 20px; }
+      #bootGuide h1 { font-size: 19px; }
+    }
+  </style>
 </head>
 <body>
 
 <!-- ============ 登录 ============ -->
 <section id="loginView" class="login-view">
-  <div class="login-card">
-    <div class="login-brand">
-      <div class="login-mark">空域</div>
-      <h1>城市无人机飞行表演<br>空域管理系统</h1>
-      <p>空域分区 / 禁飞区 · 区域登记工作台</p>
+  <div class="login-shell">
+
+    <!-- 品牌侧 -->
+    <div class="login-hero">
+      <div class="hero-grid" aria-hidden="true"></div>
+      <div class="hero-glow" aria-hidden="true"></div>
+      <svg class="hero-art" viewBox="0 0 640 640" fill="none" aria-hidden="true">
+        <circle cx="320" cy="320" r="232" stroke="rgba(120,190,255,.16)" stroke-width="1" stroke-dasharray="4 8"/>
+        <circle cx="320" cy="320" r="168" stroke="rgba(120,190,255,.12)" stroke-width="1"/>
+        <circle cx="320" cy="320" r="104" stroke="rgba(120,190,255,.10)" stroke-width="1"/>
+        <path d="M60 420 C 190 380, 250 210, 400 190 S 560 250, 610 150"
+              stroke="rgba(90,190,255,.32)" stroke-width="1.5" stroke-dasharray="6 9"/>
+        <path d="M40 250 C 170 280, 240 440, 380 450 S 550 410, 620 470"
+              stroke="rgba(90,190,255,.20)" stroke-width="1.5" stroke-dasharray="3 10"/>
+        <path d="M196 246 L372 214 L440 348 L292 406 Z" fill="rgba(46,150,255,.10)"
+              stroke="rgba(110,205,255,.55)" stroke-width="1.5"/>
+        <path d="M196 246 L292 406 M372 214 L292 406 M372 214 L440 348" stroke="rgba(110,205,255,.18)"/>
+        <g fill="#7DD3FC">
+          <circle cx="196" cy="246" r="4"/><circle cx="372" cy="214" r="4"/>
+          <circle cx="440" cy="348" r="4"/><circle cx="292" cy="406" r="4"/>
+        </g>
+        <g class="fleet" fill="#BFEAFF">
+          <circle cx="276" cy="286" r="2.6"/><circle cx="296" cy="278" r="2.6"/>
+          <circle cx="316" cy="272" r="2.6"/><circle cx="336" cy="278" r="2.6"/>
+          <circle cx="356" cy="286" r="2.6"/><circle cx="286" cy="306" r="2.6"/>
+          <circle cx="306" cy="298" r="2.6"/><circle cx="326" cy="298" r="2.6"/>
+          <circle cx="346" cy="306" r="2.6"/><circle cx="296" cy="326" r="2.6"/>
+          <circle cx="316" cy="320" r="2.6"/><circle cx="336" cy="326" r="2.6"/>
+        </g>
+        <g fill="rgba(125,211,252,.5)">
+          <circle cx="108" cy="176" r="2"/><circle cx="524" cy="126" r="2"/>
+          <circle cx="548" cy="386" r="2"/><circle cx="132" cy="500" r="2"/>
+        </g>
+      </svg>
+
+      <div class="hero-inner">
+        <div class="brand-row">
+          <span class="brand-logo" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none"><path d="M16 3 L28 10 V22 L16 29 L4 22 V10 Z" stroke="currentColor" stroke-width="1.6"/><path d="M16 9 L22.5 12.8 V20.2 L16 24 L9.5 20.2 V12.8 Z" fill="currentColor" opacity=".9"/><circle cx="16" cy="16.5" r="2.2" fill="#0B1F36"/></svg>
+          </span>
+          <div class="brand-text"><b>城市无人机飞行表演</b><span>AIRSPACE MANAGEMENT SYSTEM</span></div>
+        </div>
+
+        <div class="hero-copy">
+          <span class="eyebrow"><i></i> 空域管理数字化底座</span>
+          <h1>让每一场编队表演<br><em>都有序可依</em></h1>
+          <p>空域分区、禁飞区划定与飞行申请审核，<br>在同一套坐标基准下完成全流程闭环。</p>
+        </div>
+
+        <ul class="hero-feats">
+          <li><span class="feat-ico">◈</span><div><b>空域分区登记</b><small>可视化绘制边界，WGS84 统一落库</small></div></li>
+          <li><span class="feat-ico">◇</span><div><b>禁飞区管控</b><small>类别、缓冲距与生效时段精细管理</small></div></li>
+          <li><span class="feat-ico">◎</span><div><b>全流程留痕</b><small>JWT 鉴权、角色隔离与操作审计</small></div></li>
+        </ul>
+
+        <div class="hero-foot"><span>WGS84 · EPSG:4326</span><span class="dot"></span><span>本地演示环境</span><span class="dot"></span><span>v0.1.0</span></div>
+      </div>
     </div>
-    <form id="loginForm" class="login-form" autocomplete="on">
-      <label for="loginUsername">账号</label>
-      <input type="text" id="loginUsername" name="username" autocomplete="username"
-             placeholder="请输入账号" required>
-      <label for="loginPassword">密码</label>
-      <input type="password" id="loginPassword" name="password"
-             autocomplete="current-password" placeholder="请输入密码" required>
-      <div id="loginError" class="form-error" hidden></div>
-      <button type="submit" class="primary" id="btnLogin">登录</button>
-    </form>
-    <div class="login-tip">
-      <b>写入权限说明：</b><code>/api/zones/</code> 与 <code>/api/no-fly-zones/</code>
-      的写操作仅审核人员 / 管理员可用；申请者账号可登录查看图层，但提交会返回 403。<br>
-      演示账号：<code>reviewer01 / rev123456</code>、<code>admin01 / adm123456</code>。
+
+    <!-- 表单侧 -->
+    <div class="login-side">
+      <div class="login-card">
+        <div class="login-card-head">
+          <span class="login-kicker">WELCOME BACK</span>
+          <h2>登录工作台</h2>
+          <p>请使用已授权的账号进入区域登记工作台</p>
+        </div>
+
+        <form id="loginForm" class="login-form" autocomplete="on">
+          <label for="loginUsername">账号</label>
+          <div class="field">
+            <span class="field-ico" aria-hidden="true">
+              <svg viewBox="0 0 20 20" fill="none"><circle cx="10" cy="6.6" r="3.1" stroke="currentColor" stroke-width="1.5"/><path d="M4 16.5c.5-3 2.8-4.6 6-4.6s5.5 1.6 6 4.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            </span>
+            <input type="text" id="loginUsername" name="username" autocomplete="username"
+                   placeholder="请输入账号" required>
+          </div>
+
+          <label for="loginPassword">密码</label>
+          <div class="field">
+            <span class="field-ico" aria-hidden="true">
+              <svg viewBox="0 0 20 20" fill="none"><rect x="4.3" y="8.6" width="11.4" height="8" rx="1.8" stroke="currentColor" stroke-width="1.5"/><path d="M7 8.6V6.4a3 3 0 0 1 6 0v2.2" stroke="currentColor" stroke-width="1.5"/><circle cx="10" cy="12.5" r="1.1" fill="currentColor"/></svg>
+            </span>
+            <input type="password" id="loginPassword" name="password"
+                   autocomplete="current-password" placeholder="请输入密码" required>
+            <button type="button" class="field-action" id="btnTogglePwd" aria-label="显示密码">显示</button>
+          </div>
+
+          <div id="loginError" class="form-error" hidden></div>
+          <button type="submit" class="primary" id="btnLogin" data-ico="login">登录</button>
+        </form>
+
+        <div class="demo-box">
+          <div class="demo-head"><b>演示账号</b><span>点击一键填入</span></div>
+          <div class="demo-list">
+            <button type="button" class="demo-chip" data-user="reviewer01" data-pass="rev123456">
+              <span class="chip-role">审核人员</span><code>reviewer01</code><span class="chip-perm">可写</span>
+            </button>
+            <button type="button" class="demo-chip" data-user="admin01" data-pass="adm123456">
+              <span class="chip-role">管理员</span><code>admin01</code><span class="chip-perm">可写</span>
+            </button>
+            <button type="button" class="demo-chip" data-user="applicant01" data-pass="app123456">
+              <span class="chip-role">申请者</span><code>applicant01</code><span class="chip-perm ro">只读</span>
+            </button>
+          </div>
+        </div>
+
+        <details class="login-tip">
+          <summary>写入权限说明与合规提示 <span class="tip-arrow" aria-hidden="true">⌄</span></summary>
+          <div class="tip-body">
+            <b>写入权限：</b><code>/api/zones/</code> 与 <code>/api/no-fly-zones/</code>
+            的写操作仅审核人员 / 管理员可用；申请者账号可登录查看图层，但提交会返回 403。<br>
+            底图服务商仅限合规白名单，未配置 Key 时自动降级为无底图坐标画板（仅经纬度网格，不是地图产品）。
+            演示坐标一律为虚构值，禁止录入真实敏感坐标。
+          </div>
+        </details>
+      </div>
+      <p class="login-copyright">© 2026 城市无人机飞行表演空域管理系统 · 仅限本地开发与验收使用</p>
     </div>
+
   </div>
 </section>
 
@@ -38,136 +204,772 @@
 <section id="workbenchView" class="workbench" hidden>
   <header class="topbar">
     <div class="topbar-title">
-      <span class="topbar-mark">空域</span>
-      <b>区域登记工作台</b>
+      <span class="topbar-mark" aria-hidden="true">
+        <svg viewBox="0 0 32 32" fill="none"><path d="M16 3 L28 10 V22 L16 29 L4 22 V10 Z" stroke="currentColor" stroke-width="1.6"/><path d="M16 9 L22.5 12.8 V20.2 L16 24 L9.5 20.2 V12.8 Z" fill="currentColor" opacity=".9"/><circle cx="16" cy="16.5" r="2.2" fill="#0B1F36"/></svg>
+      </span>
+      <div class="topbar-name">
+        <b>空域区域登记工作台</b>
+        <span>城市无人机飞行表演空域管理系统</span>
+      </div>
       <span class="topbar-sub">WGS84 · EPSG:4326</span>
     </div>
+    <nav class="main-nav" aria-label="主导航">
+      <button type="button" id="navConsole" class="nav-tab active" data-view="console" aria-current="page">运行概览</button>
+      <button type="button" id="navAreas" class="nav-tab" data-view="areas">区域登记</button>
+      <button type="button" id="navFlow" class="nav-tab" data-view="flow">申请审核流程</button>
+      <button type="button" id="navCommand" class="nav-tab" data-view="command">指挥中心</button>
+    </nav>
     <div class="topbar-right">
       <span id="mapModeBadge" class="badge"></span>
       <span id="userBadge" class="user-badge"></span>
-      <button id="btnLogout" class="ghost">退出登录</button>
+      <button id="btnLogout" class="ghost" data-ico="logout">退出登录</button>
     </div>
   </header>
 
-  <div class="notice">
-    <strong>合规提示：</strong>底图服务商仅限合规白名单，本项目使用高德地图 JS API 2.0（Key 由使用者自行申请，仓库内不含有效 Key）。
-    地图取点为 GCJ-02，落库统一转换为 WGS84。未配置 Key 时自动降级为<strong>无底图坐标画板</strong>（仅经纬度网格，不含底图、国界或行政区划，不是地图产品）。
-    演示坐标一律为虚构值，禁止录入真实军事禁区、涉密单位或未公开敏感坐标。
-  </div>
+  <!-- ============ 运行概览：KPI / 通知 / 合规预审 / 规则配置 ============ -->
+  <div id="consolePanel" class="view-panel" hidden>
+    <div class="console-wrap">
+
+      <div class="console-hero">
+        <div>
+          <span class="console-kicker">LOW-ALTITUDE OPERATIONS · 运行概览</span>
+          <h2>低空运行与合规态势</h2>
+          <p>规则引擎、风险评分、材料核验与审批路径在同一套阈值下运行，全部数据来自服务端实时聚合。</p>
+        </div>
+        <div class="console-hero-side">
+          <span id="cGenerated" class="console-clock"></span>
+          <button type="button" id="cBtnRefresh" class="ghost">刷新数据</button>
+        </div>
+      </div>
+
+      <div id="cKpiGrid" class="kpi-grid"></div>
+
+      <div class="console-grid">
+        <section class="c-panel c-span-2">
+          <div class="c-panel-head"><div><h3>独立合规预审</h3><p>调用 /api/precheck/，纯读、不落库、不改变任何申请状态</p></div></div>
+          <div class="c-panel-body">
+            <form id="cPrecheckForm" class="form-grid">
+              <label class="form-field c-span-2"><span>活动名称 *</span>
+                <input class="input" id="cPcName" value="滨江之夜无人机灯光表演" required></label>
+              <label class="form-field"><span>主办 / 组织单位 *</span>
+                <input class="input" id="cPcOrganizer" value="演示文化传媒有限公司" required></label>
+              <label class="form-field"><span>活动类型</span>
+                <select class="input" id="cPcType">
+                  <option value="performance">商业表演</option>
+                  <option value="publicity">公益宣传</option>
+                  <option value="training">训练</option>
+                  <option value="other">其他</option>
+                </select></label>
+              <label class="form-field"><span>中心 / 起降点经度 (WGS84)</span>
+                <input class="input" id="cPcLng" type="number" step="0.000001" value="120.150000"></label>
+              <label class="form-field"><span>中心 / 起降点纬度 (WGS84)</span>
+                <input class="input" id="cPcLat" type="number" step="0.000001" value="30.250000"></label>
+              <label class="form-field"><span>最低真高 (m)</span>
+                <input class="input" id="cPcAltLower" type="number" value="50"></label>
+              <label class="form-field"><span>最高真高 (m)</span>
+                <input class="input" id="cPcAltUpper" type="number" value="95"></label>
+              <label class="form-field"><span>编队架数</span>
+                <input class="input" id="cPcFormation" type="number" value="320"></label>
+              <label class="form-field"><span>预计观众人数</span>
+                <input class="input" id="cPcAudience" type="number" value="6500"></label>
+              <label class="form-field"><span>起飞时间 *</span>
+                <input class="input" id="cPcStart" type="datetime-local" required></label>
+              <label class="form-field"><span>结束时间 *</span>
+                <input class="input" id="cPcEnd" type="datetime-local" required></label>
+              <label class="form-field c-span-2 c-check"><span>夜间飞行</span>
+                <input id="cPcNight" type="checkbox"></label>
+              <div class="c-span-2 c-form-actions">
+                <button type="submit" id="cBtnPrecheck" class="primary">运行合规预审</button>
+                <span class="inline-hint">坐标均为虚构演示值；不配置 Key 时不使用任何地图底图。</span>
+              </div>
+            </form>
+            <div id="cPrecheckResult" class="precheck-report"></div>
+          </div>
+        </section>
+
+        <section class="c-panel">
+          <div class="c-panel-head"><div><h3>近 7 日申请趋势</h3><p>按创建日期统计</p></div></div>
+          <div class="c-panel-body"><div id="cTrend" class="trend-box"></div></div>
+        </section>
+
+        <section class="c-panel">
+          <div class="c-panel-head"><div><h3>风险分布</h3><p>riskScore 加权评分</p></div></div>
+          <div class="c-panel-body"><div id="cRisk"></div></div>
+        </section>
+
+        <section class="c-panel">
+          <div class="c-panel-head"><div><h3>站内通知</h3><p>未读 <b id="cNotifyCount">0</b> 条</p></div></div>
+          <div class="c-panel-body flush"><div id="cNotifications" class="list-stack"></div></div>
+        </section>
+
+        <section class="c-panel">
+          <div class="c-panel-head"><div><h3>未来 7 日起飞计划</h3><p>已受理 / 已批复</p></div></div>
+          <div class="c-panel-body flush"><div id="cUpcoming" class="list-stack"></div></div>
+        </section>
+
+        <section class="c-panel c-span-2">
+          <div class="c-panel-head"><div><h3>申报材料库（M01~M09）</h3><p>上传后参与 CMP-MAT 材料核验，并记录 SHA-256</p></div></div>
+          <div class="c-panel-body">
+            <div id="cMaterials"></div>
+            <div class="upload-row">
+              <select id="cMaterialCode" class="input" aria-label="材料编码">
+                <option value="M01">M01 飞行活动申请书</option><option value="M02">M02 驾驶员执照</option>
+                <option value="M03">M03 实名登记证明</option><option value="M04">M04 第三者责任险</option>
+                <option value="M05">M05 空域使用申请表</option><option value="M06">M06 安保方案</option>
+                <option value="M07">M07 夜间专项方案</option><option value="M08">M08 空域协调材料</option>
+                <option value="M09">M09 大型活动报备</option>
+              </select>
+              <input type="file" id="cMaterialFile">
+              <button type="button" id="cBtnUploadMaterial" class="ghost">上传材料</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="c-panel">
+          <div class="c-panel-head"><div><h3>运行时规则配置</h3><p>settings 表覆盖 DEFAULT_CONFIG</p></div></div>
+          <div class="c-panel-body"><div id="cConfig"></div></div>
+        </section>
+
+        <section class="c-panel">
+          <div class="c-panel-head"><div><h3>空域利用率</h3><p>已关联申请数 / 时段容量</p></div></div>
+          <div class="c-panel-body"><div id="cZones"></div></div>
+        </section>
+
+        <section class="c-panel c-span-2">
+          <div class="c-panel-head"><div><h3>规则目录</h3><p>与 /api/rules/ 同步的 CMP 判定清单</p></div></div>
+          <div class="c-panel-body"><div id="cRuleCatalog" class="rule-catalog"></div></div>
+        </section>
+      </div>
+
+    </div>
+  </div><!-- /#consolePanel -->
+
+  <div id="areaPanel" class="view-panel">
+  <details class="notice">
+    <summary>
+      <span class="notice-ico" aria-hidden="true">!</span>
+      <strong>合规提示</strong>
+      <span class="notice-sum">底图服务商仅限合规白名单；未配置 Key 时自动降级为无底图坐标画板；演示坐标一律为虚构值。</span>
+      <span class="notice-toggle">查看详情</span>
+    </summary>
+    <div class="notice-body">
+      底图服务商仅限合规白名单，本项目使用高德地图 JS API 2.0（Key 由使用者自行申请，仓库内不含有效 Key）。
+      地图取点为 GCJ-02，落库统一转换为 WGS84。未配置 Key 时自动降级为<strong>无底图坐标画板</strong>
+      （仅经纬度网格，不含底图、国界或行政区划，不是地图产品）。
+      演示坐标一律为虚构值，禁止录入真实军事禁区、涉密单位或未公开敏感坐标。
+    </div>
+  </details>
 
   <div class="layout">
     <aside class="panel">
-      <h2>绘制工具</h2>
-      <div class="btns">
-        <button class="primary" id="btnDraw">绘制新区域</button>
-        <button id="btnEdit" disabled>编辑边界</button>
-        <button id="btnFinishEdit" disabled>结束编辑</button>
-        <button class="danger" id="btnDelete" disabled>删除选中</button>
-      </div>
-      <p class="hint" id="mapHint">加载中…</p>
 
-      <h2>区域登记表单</h2>
-      <label for="fKind">登记类别</label>
-      <select id="fKind">
-        <option value="zone">空域分区 AirspaceZone</option>
-        <option value="nofly">禁飞区 NoFlyZone</option>
-      </select>
-      <div class="row">
+      <section class="card">
+        <div class="card-head"><span class="card-idx">01</span><h2>绘制工具</h2></div>
+        <div class="btns tool-btns">
+          <button class="primary" id="btnDraw" data-ico="draw">绘制新区域</button>
+          <button id="btnEdit" data-ico="edit" disabled>编辑边界</button>
+          <button id="btnFinishEdit" data-ico="check" disabled>结束编辑</button>
+          <button class="danger" id="btnDelete" data-ico="trash" disabled>删除选中</button>
+        </div>
+        <p class="hint hint-box" id="mapHint">加载中…</p>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="card-idx">02</span><h2>区域登记表单</h2></div>
+
+        <div class="group-title">基本信息</div>
+        <label for="fKind">登记类别</label>
+        <select id="fKind">
+          <option value="zone">空域分区 AirspaceZone</option>
+          <option value="nofly">禁飞区 NoFlyZone</option>
+        </select>
+        <div class="row">
+          <div data-only="zone">
+            <label for="fCode">分区编号 code（唯一、必填）</label>
+            <input type="text" id="fCode" placeholder="如 ZONE-DEMO-01">
+          </div>
+          <div>
+            <label for="fName">名称（必填）</label>
+            <input type="text" id="fName" placeholder="区域名称">
+          </div>
+        </div>
+
+        <div class="group-title" data-only="zone">空域参数</div>
         <div data-only="zone">
-          <label for="fCode">分区编号 code（唯一、必填）</label>
-          <input type="text" id="fCode" placeholder="如 ZONE-DEMO-01">
+          <label for="fZoneType">分区类型 zone_type</label>
+          <select id="fZoneType">
+            <option value="free">可申请区</option>
+            <option value="controlled">管控区</option>
+            <option value="temporary">临时管制区</option>
+          </select>
         </div>
-        <div>
-          <label for="fName">名称（必填）</label>
-          <input type="text" id="fName" placeholder="区域名称">
+        <div class="row" data-only="zone">
+          <div>
+            <label for="fMinAlt">最低真高 m</label>
+            <input type="number" id="fMinAlt" value="0" min="0">
+          </div>
+          <div>
+            <label for="fMaxAlt">最高真高 m（必填）</label>
+            <input type="number" id="fMaxAlt" value="120" min="0">
+          </div>
         </div>
-      </div>
-      <div data-only="zone">
-        <label for="fZoneType">分区类型 zone_type</label>
-        <select id="fZoneType">
-          <option value="free">可申请区</option>
-          <option value="controlled">管控区</option>
-          <option value="temporary">临时管制区</option>
-        </select>
-      </div>
-      <div class="row" data-only="zone">
-        <div>
-          <label for="fMinAlt">最低真高 m</label>
-          <input type="number" id="fMinAlt" value="0" min="0">
-        </div>
-        <div>
-          <label for="fMaxAlt">最高真高 m（必填）</label>
-          <input type="number" id="fMaxAlt" value="120" min="0">
-        </div>
-      </div>
-      <div data-only="nofly" hidden>
-        <label for="fCategory">禁飞区类别 category</label>
-        <select id="fCategory">
-          <option value="airport">机场净空</option>
-          <option value="military">军事</option>
-          <option value="government">党政机关</option>
-          <option value="crowd">人群密集</option>
-          <option value="other">其他</option>
-        </select>
-      </div>
-      <div class="row" data-only="nofly" hidden>
-        <div>
-          <label for="fBuffer">缓冲距离 buffer_m</label>
-          <input type="number" id="fBuffer" value="0" min="0">
-        </div>
-        <div>
-          <label for="fLegalBasis">划定依据</label>
-          <input type="text" id="fLegalBasis" placeholder="选填">
-        </div>
-      </div>
-      <div class="row" data-only="nofly" hidden>
-        <div>
-          <label for="fEffFrom">生效时间</label>
-          <input type="datetime-local" id="fEffFrom">
-        </div>
-        <div>
-          <label for="fEffTo">失效时间</label>
-          <input type="datetime-local" id="fEffTo">
-        </div>
-      </div>
-      <label for="fDesc" id="fDescLabel">说明 / 备注</label>
-      <textarea id="fDesc" placeholder="选填"></textarea>
-      <label class="inline-label"><input type="checkbox" id="fActive" checked> 启用 is_active</label>
-      <div class="coords" id="coordPreview">尚未选中区域</div>
-      <div class="btns">
-        <button class="primary" id="btnSubmitOne">提交选中到后端</button>
-        <button id="btnSubmitAll">提交全部草稿</button>
-      </div>
-      <p class="hint" id="submitHint">草稿提交成功后会自动从服务端重新拉取图层，形成闭环。</p>
 
-      <h2>本地草稿 <span id="draftCount" class="count">(0)</span></h2>
-      <div class="zones" id="draftList"></div>
+        <div class="group-title" data-only="nofly" hidden>禁飞区参数</div>
+        <div data-only="nofly" hidden>
+          <label for="fCategory">禁飞区类别 category</label>
+          <select id="fCategory">
+            <option value="airport">机场净空</option>
+            <option value="military">军事</option>
+            <option value="government">党政机关</option>
+            <option value="crowd">人群密集</option>
+            <option value="other">其他</option>
+          </select>
+        </div>
+        <div class="row" data-only="nofly" hidden>
+          <div>
+            <label for="fBuffer">缓冲距离 buffer_m</label>
+            <input type="number" id="fBuffer" value="0" min="0">
+          </div>
+          <div>
+            <label for="fLegalBasis">划定依据</label>
+            <input type="text" id="fLegalBasis" placeholder="选填">
+          </div>
+        </div>
+        <div class="row" data-only="nofly" hidden>
+          <div>
+            <label for="fEffFrom">生效时间</label>
+            <input type="datetime-local" id="fEffFrom">
+          </div>
+          <div>
+            <label for="fEffTo">失效时间</label>
+            <input type="datetime-local" id="fEffTo">
+          </div>
+        </div>
 
-      <h2>服务端图层 <span id="serverCount" class="count">(0)</span></h2>
-      <div class="btns"><button id="btnReload">刷新服务端图层</button></div>
-      <div class="zones" id="serverList"></div>
+        <div class="group-title">附加信息</div>
+        <label for="fDesc" id="fDescLabel">说明 / 备注</label>
+        <textarea id="fDesc" placeholder="选填"></textarea>
+        <label class="inline-label"><input type="checkbox" id="fActive" checked> 启用 is_active</label>
 
-      <h2>数据交换</h2>
-      <div class="btns">
-        <button id="btnExport">导出 WGS84 JSON</button>
-        <button id="btnImport">导入 JSON</button>
-        <input type="file" id="fileImport" accept=".json,application/json" hidden>
-      </div>
-      <p class="hint">导出结构对齐后端 <code>MultiPolygonField(srid=4326)</code>；导入后可继续提交落库。</p>
+        <div class="coord-box">
+          <div class="coord-head"><span>坐标预览</span><span class="coord-chip">WGS84</span></div>
+          <div class="coords" id="coordPreview">尚未选中区域</div>
+        </div>
+
+        <div class="btns submit-btns">
+          <button class="primary" id="btnSubmitOne" data-ico="upload">提交选中到后端</button>
+          <button id="btnSubmitAll" data-ico="layers">提交全部草稿</button>
+        </div>
+        <p class="hint" id="submitHint">草稿提交成功后会自动从服务端重新拉取图层，形成闭环。</p>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="card-idx">03</span><h2>本地草稿</h2><span id="draftCount" class="count">(0)</span></div>
+        <div class="zones" id="draftList"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="card-idx">04</span><h2>服务端图层</h2><span id="serverCount" class="count">(0)</span></div>
+        <div class="btns"><button id="btnReload" data-ico="refresh">刷新服务端图层</button></div>
+        <div class="zones" id="serverList"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head"><span class="card-idx">05</span><h2>数据交换</h2></div>
+        <div class="btns">
+          <button id="btnExport" data-ico="download">导出 WGS84 JSON</button>
+          <button id="btnImport" data-ico="upload">导入 JSON</button>
+          <input type="file" id="fileImport" accept=".json,application/json" hidden>
+        </div>
+        <p class="hint">导出结构对齐后端 <code>MultiPolygonField(srid=4326)</code>；导入后可继续提交落库。</p>
+      </section>
+
     </aside>
 
-    <main id="map" class="map">
-      <div class="map-placeholder" id="mapPlaceholder">
-        <b id="placeholderTitle">正在初始化…</b>
-        <div id="placeholderMsg"></div>
+    <div class="map-wrap">
+      <main id="map" class="map">
+        <div class="map-placeholder" id="mapPlaceholder">
+          <div class="loader-ring" aria-hidden="true"></div>
+          <b id="placeholderTitle">正在初始化…</b>
+          <div id="placeholderMsg"></div>
+        </div>
+      </main>
+
+      <div class="map-panel" aria-hidden="true">
+        <div class="map-panel-title"><span class="live-dot"></span>图层概览<span class="map-panel-chip">EPSG:4326</span></div>
+        <div class="map-stats">
+          <div><b id="statTotal">0</b><span>区域总数</span></div>
+          <div><b id="statDrafts">0</b><span>本地草稿</span></div>
+          <div><b id="statSelected">—</b><span>当前选中</span></div>
+        </div>
       </div>
-    </main>
+
+      <div class="map-foot" aria-hidden="true">
+        <span class="map-foot-key">左键</span> 逐点绘制
+        <span class="map-foot-sep"></span>
+        <span class="map-foot-key">双击 / 右键</span> 结束
+        <span class="map-foot-sep"></span>
+        <span class="map-foot-key">拖拽顶点</span> 编辑边界
+      </div>
+
+      <span class="map-corner tl" aria-hidden="true"></span>
+      <span class="map-corner tr" aria-hidden="true"></span>
+      <span class="map-corner bl" aria-hidden="true"></span>
+      <span class="map-corner br" aria-hidden="true"></span>
+    </div>
   </div>
+
+  </div><!-- /#areaPanel -->
+
+  <!-- ============ 主业务流程：飞行申请 / 冲突预检 / 审核批复 ============ -->
+  <div id="flowPanel" class="view-panel" hidden>
+
+    <div class="flow-intro">
+      <div class="flow-intro-head">
+        <div class="flow-intro-copy">
+          <span class="flow-kicker">MAIN WORKFLOW · 主业务流程</span>
+          <h2>飞行申请 · 冲突预检 · 审核批复</h2>
+          <p>从草稿填报到受理归档，全部经服务端状态机与规则引擎判定，操作全程留痕。</p>
+        </div>
+        <div class="flow-role" id="flowRole"></div>
+      </div>
+      <ol class="flow-steps" id="flowSteps"></ol>
+    </div>
+
+    <div class="flow-shell">
+
+      <!-- 左栏：申请单列表与审核队列 -->
+      <aside class="flow-col flow-list-col">
+        <section class="card flow-card">
+          <div class="card-head"><span class="card-idx">01</span><h2>申请单</h2><span id="appCount" class="count">(0)</span></div>
+          <div class="flow-filter">
+            <select id="appFilter" aria-label="按状态筛选">
+              <option value="">全部状态</option>
+              <option value="draft">草稿</option>
+              <option value="submitted">待审核</option>
+              <option value="approved">已批复</option>
+              <option value="rejected">已驳回</option>
+              <option value="cancelled">已取消</option>
+              <option value="expired">已过期</option>
+            </select>
+            <button id="btnAppReload" data-ico="refresh" title="刷新列表">刷新</button>
+          </div>
+          <div class="btns"><button class="primary" id="btnAppNew" data-ico="plus">新建申请</button></div>
+          <div class="app-list" id="appList"></div>
+        </section>
+
+        <section class="card flow-card" id="queueCard" hidden>
+          <div class="card-head"><span class="card-idx">02</span><h2>待审核队列</h2><span id="queueCount" class="count">(0)</span></div>
+          <div class="queue-list" id="queueList"></div>
+        </section>
+      </aside>
+
+      <!-- 中栏：申请单详情与编辑 -->
+      <section class="flow-col flow-main-col">
+        <div class="flow-detail card">
+          <div class="detail-head">
+            <div class="detail-title">
+              <span class="status-pill slate" id="appStatusPill">未保存</span>
+              <h2 id="appHeading">新建飞行申请</h2>
+              <div class="detail-sub" id="appSub">填写信息后保存为草稿</div>
+            </div>
+            <div class="detail-meta" id="appMeta"></div>
+          </div>
+
+          <div class="flow-tabs" id="flowTabs">
+            <button type="button" data-tab="basic" class="active">基本信息</button>
+            <button type="button" data-tab="area">飞行区域</button>
+            <button type="button" data-tab="drones">机型与附件</button>
+            <button type="button" data-tab="risk">风险评估</button>
+            <button type="button" data-tab="history">流程记录</button>
+          </div>
+
+          <!-- 基本信息 -->
+          <div class="tab-panel" data-panel="basic">
+            <div class="form-grid">
+              <div class="span-2">
+                <label for="appTitle">表演名称 *</label>
+                <input type="text" id="appTitle" placeholder="如：滨江之夜无人机灯光表演">
+              </div>
+              <div>
+                <label for="appPurpose">用途</label>
+                <select id="appPurpose">
+                  <option value="performance">商业表演</option>
+                  <option value="publicity">公益宣传</option>
+                  <option value="training">训练</option>
+                  <option value="other">其他</option>
+                </select>
+              </div>
+              <div>
+                <label for="appDroneTotal">无人机总架数 *</label>
+                <input type="number" id="appDroneTotal" min="1" value="8">
+              </div>
+              <div>
+                <label for="appStart">起飞时间 *</label>
+                <input type="datetime-local" id="appStart">
+              </div>
+              <div>
+                <label for="appEnd">结束时间 *</label>
+                <input type="datetime-local" id="appEnd">
+              </div>
+              <div>
+                <label for="appAltitude">最高真高（米）*</label>
+                <input type="number" id="appAltitude" min="1" value="100">
+              </div>
+              <div>
+                <label for="appAudience">预计观众人数</label>
+                <input type="number" id="appAudience" min="0" value="0">
+              </div>
+              <div class="field-inline">
+                <input type="checkbox" id="appNight">
+                <label for="appNight">夜间飞行</label>
+              </div>
+              <div>
+                <label>所属空域</label>
+                <div class="readonly-field" id="appZone">提交后由规则引擎自动归属</div>
+              </div>
+              <div class="span-2">
+                <label for="appDesc">活动内容</label>
+                <textarea id="appDesc" placeholder="编队规模、表演内容、安全措施等（选填）"></textarea>
+              </div>
+            </div>
+            <div class="inline-note" id="appFormNote"></div>
+          </div>
+
+          <!-- 飞行区域 -->
+          <div class="tab-panel" data-panel="area" hidden>
+            <div class="area-toolbar">
+              <div class="grow">
+                <label for="appZoneSelect">套用可申请空域边界</label>
+                <select id="appZoneSelect"><option value="">载入中…</option></select>
+              </div>
+              <button id="btnApplyZone">套用（内缩）</button>
+              <button id="btnDrawArea" class="primary" data-ico="draw">绘制飞行区域</button>
+              <button id="btnClearArea">清空</button>
+            </div>
+            <div class="picker-wrap">
+              <div id="flowMap" class="picker-map"></div>
+              <div class="picker-hud">
+                <span id="pickerCoord">光标 —</span>
+                <span class="picker-sep"></span>
+                <span id="pickerStats">0 个顶点</span>
+              </div>
+              <div class="picker-legend">
+                <span><i class="lg-area"></i>本次飞行区域</span>
+                <span><i class="lg-zone"></i>可申请空域</span>
+                <span><i class="lg-nofly"></i>禁飞区</span>
+              </div>
+            </div>
+            <label for="appRing">WGS84 顶点环（未闭合，可直接粘贴复核）</label>
+            <textarea id="appRing" class="ring-input" spellcheck="false" rows="3"></textarea>
+            <div class="btns">
+              <button id="btnParseRing">应用文本坐标</button>
+              <button id="btnCopyRing">复制当前顶点</button>
+              <button id="btnFitArea">自适应视野</button>
+            </div>
+            <p class="hint">仅经纬度网格，不含底图 / 国界 / 行政区划，不是地图产品。演示坐标一律为虚构值。</p>
+          </div>
+
+          <!-- 机型与附件 -->
+          <div class="tab-panel" data-panel="drones" hidden>
+            <div class="section-title">机型与操作员</div>
+            <div class="drone-head"><span>机型 *</span><span>架数 *</span><span>操作员 *</span><span>执照编号</span><span></span></div>
+            <div id="droneRows" class="drone-rows"></div>
+            <div class="btns"><button id="btnAddDrone">+ 添加机型</button></div>
+
+            <div class="section-title">附件材料</div>
+            <p class="hint">仅草稿阶段可上传，单文件不超过 10MB；提交后附件只读。</p>
+            <div class="upload-row">
+              <select id="attachmentCategory" aria-label="附件类别">
+                <option value="plan">飞行计划书</option>
+                <option value="license">执照</option>
+                <option value="insurance">保险</option>
+                <option value="other">其他</option>
+              </select>
+              <input type="file" id="attachmentFile">
+              <button id="btnUpload">上传附件</button>
+            </div>
+            <div id="attachmentList" class="attachment-list"></div>
+          </div>
+
+          <!-- 流程记录 -->
+          <div class="tab-panel" data-panel="history" hidden>
+            <div class="section-title">状态流转</div>
+            <ol class="timeline" id="appTimeline"></ol>
+            <div class="section-title">审核意见</div>
+            <div id="reviewList" class="review-list"></div>
+            <div class="section-title">冲突快照（提交时写入）</div>
+            <div id="snapshotBox" class="snapshot-box"></div>
+            <div class="section-title" id="logTitle" hidden>操作日志（最近 20 条）</div>
+            <div id="logList" class="log-list" hidden></div>
+          </div>
+
+          <!-- 风险评估 -->
+          <div class="tab-panel" data-panel="risk" hidden>
+            <div class="risk-head">
+              <div class="risk-summary" id="riskSummary"></div>
+              <button id="btnRiskRefresh" class="ghost-btn">重新预审</button>
+            </div>
+            <div id="riskComputed" class="risk-computed"></div>
+            <div class="risk-grid">
+              <div class="risk-card">
+                <div class="card-head"><span class="card-idx">R</span><h3>风险评分</h3><span class="card-tag" id="riskVersion">规则 v2</span></div>
+                <div class="risk-ring-wrap"><div id="riskRing"></div></div>
+                <div class="section-title">风险因子</div>
+                <div id="riskFactors" class="risk-factors"></div>
+              </div>
+              <div class="risk-card">
+                <div class="card-head"><span class="card-idx">C</span><h3>合规发现</h3></div>
+                <div id="riskFindings" class="risk-findings"></div>
+              </div>
+            </div>
+            <div class="risk-card">
+              <div class="card-head"><span class="card-idx">M</span><h3>材料清单核验</h3></div>
+              <div id="riskMaterials" class="risk-materials"></div>
+            </div>
+            <div class="risk-card">
+              <div class="card-head"><span class="card-idx">A</span><h3>审批路径建议</h3></div>
+              <div id="riskRec" class="risk-rec"></div>
+            </div>
+          </div>
+
+          <div class="action-bar">
+            <div class="action-note" id="actionNote"></div>
+            <div class="action-btns" id="actionBtns"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 右栏：冲突预检与审核决定 -->
+      <aside class="flow-col flow-aside-col">
+        <section class="card flow-card">
+          <div class="card-head"><span class="card-idx">03</span><h2>冲突预检</h2><span class="card-tag" id="ruleVersion">规则 v1</span></div>
+          <p class="hint">C-01 ~ C-08 规则在服务端实时判定。预检是纯读操作，不落库、不改变状态。</p>
+          <div class="btns"><button id="btnPrecheck" class="primary" data-ico="scan">运行冲突预检</button></div>
+          <div id="conflictSummary" class="conflict-summary"></div>
+          <div id="conflictItems" class="conflict-items"></div>
+        </section>
+
+        <section class="card flow-card" id="reviewCard">
+          <div class="card-head"><span class="card-idx">04</span><h2>审核决定</h2></div>
+          <label for="reviewOpinion">审核意见（必填）</label>
+          <textarea id="reviewOpinion" placeholder="请填写批复或驳回依据，将写入审核记录与操作日志"></textarea>
+          <label for="reviewConditions">批复附加条件（附条件批复时填写，用逗号分隔）</label>
+          <input type="text" id="reviewConditions" placeholder="如：限真高 90 米、避开主干道、现场核查通过后方可起飞">
+          <div class="review-decisions">
+            <button id="btnApprove" class="success">批复通过</button>
+            <button id="btnApproveConditional">附条件批复</button>
+            <button id="btnReturn">退回补充</button>
+            <button id="btnReject" class="danger">驳回申请</button>
+          </div>
+          <p class="hint">四种审核决定均经服务端状态机执行；批复会生成备案编号，附条件批复写入 conditions_json。</p>
+        </section>
+
+        <section class="card flow-card">
+          <div class="card-head"><span class="card-idx">05</span><h2>流程须知</h2></div>
+          <ul class="rule-notes">
+            <li><b>阻断级冲突</b>提交时返回 409 并附判定明细，申请不落库、不生成编号。</li>
+            <li><b>提示级冲突</b>允许提交，判定快照写入申请单，供审核人员参考。</li>
+            <li><b>草稿无编号</b>，提交时才生成 <code>FA + 日期 + 四位流水</code>。</li>
+            <li><b>角色隔离</b>：申请者只见本人单据；审核人员可见全部并批复。</li>
+          </ul>
+        </section>
+      </aside>
+
+    </div>
+  </div><!-- /#flowPanel -->
+
+  <!-- ============ 指挥中心大屏 ============ -->
+  <div id="commandPanel" class="view-panel" hidden>
+    <section class="command-deck" id="commandDeck">
+      <div class="command-title"><span>城市低空运行指挥中心</span><small>LOW-ALTITUDE OPERATIONS COMMAND · WGS84</small></div>
+
+      <div class="command-system-status">
+        <i class="command-live-dot"></i>
+        <div><b>系统运行中</b><small id="cCommandUpdated">正在同步…</small></div>
+      </div>
+
+      <div class="command-map-holder">
+        <svg id="cCommandGrid" viewBox="0 0 1000 600" preserveAspectRatio="none"
+             role="img" aria-label="经纬度坐标网格与飞行标记（不含底图，不是地图产品）"></svg>
+        <div class="command-map-toolbar">
+          <span class="map-pill">坐标网格 · 无底图</span>
+          <span class="map-pill">WGS84 / EPSG:4326</span>
+        </div>
+        <div class="command-legend">
+          <span><i style="background:#4fd1a5"></i>低风险</span>
+          <span><i style="background:#ffd166"></i>中风险</span>
+          <span><i style="background:#ff8a6b"></i>高风险</span>
+          <span><i style="background:#ff5f5f"></i>极高风险</span>
+        </div>
+      </div>
+
+      <aside class="hud-panel command-left-panel">
+        <div class="hud-panel-head"><div><span>FLIGHT MONITOR</span><h2>近期飞行态势</h2></div>
+          <span class="hud-tag">实时</span></div>
+        <div class="command-kpis" id="cCommandKpis"></div>
+        <div class="hud-subtitle"><span>近期 / 在途飞行</span>
+          <button type="button" id="cCommandRefresh">刷新</button></div>
+        <div class="command-flight-list" id="cCommandFlights"></div>
+        <div class="hud-subtitle"><span>近 7 日申请趋势</span></div>
+        <div class="command-trend" id="cCommandTrend"></div>
+        <div class="hud-corner-links">
+          <button type="button" id="cCommandBack">返回运行概览</button>
+        </div>
+      </aside>
+
+      <aside class="hud-panel command-right-panel">
+        <div class="hud-panel-head"><div><span>RISK &amp; TASKS</span><h2>风险与待办</h2></div>
+          <span class="hud-tag warn">审核中</span></div>
+        <div class="command-score" id="cCommandScore"></div>
+        <div class="command-risk-bars" id="cCommandRisk"></div>
+        <div class="hud-subtitle"><span>待审核任务</span></div>
+        <div class="command-task-list" id="cCommandTasks"></div>
+        <div class="hud-subtitle"><span>空域利用率</span></div>
+        <div class="command-airspace-bars" id="cCommandUtil"></div>
+      </aside>
+
+      <div class="command-search-wrap">
+        <div class="command-search-box">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13 13l4 4"/></svg>
+          <input id="cCommandSearch" type="search" placeholder="搜索申请名称 / 受理编号…" aria-label="搜索申请">
+        </div>
+      </div>
+
+      <div class="command-footer">
+        <div><i class="command-footer-dot"></i><span>数据来自 /api/command-center/ 实时聚合</span></div>
+        <div><span>仅经纬度网格，不含底图 / 国界 / 行政区划，不是地图产品</span></div>
+      </div>
+    </section>
+  </div><!-- /#commandPanel -->
 
   <div id="statusBar" class="status-bar">正在连接后端…</div>
 </section>
 
 <div id="toast" role="status" aria-live="polite"></div>
+
+<!-- ============ 启动兜底：仅在非 Vite 环境下显示 ============ -->
+<div id="bootGuide" hidden>
+  <div class="boot-guide-card" role="alertdialog" aria-labelledby="bootGuideTitle" aria-describedby="bootGuideReason">
+    <span class="boot-guide-badge">启动方式提示</span>
+    <h1 id="bootGuideTitle">请通过本地开发服务打开本系统</h1>
+    <p id="bootGuideReason" class="boot-guide-reason"></p>
+    <div class="boot-guide-steps">
+      <div class="boot-guide-step"><b>1</b><div>
+        <span>在 frontend 目录启动前端服务（或双击项目根目录的 <code>start-frontend.bat</code>）</span>
+        <code>cd frontend &amp;&amp; npm run dev</code>
+      </div></div>
+      <div class="boot-guide-step"><b>2</b><div>
+        <span>确认后端 <code>http://127.0.0.1:8000/api/</code> 正在运行（<code>docker compose up -d</code>）</span>
+      </div></div>
+      <div class="boot-guide-step"><b>3</b><div>
+        <span>用浏览器访问下面的地址，不要直接双击 <code>index.html</code></span>
+      </div></div>
+    </div>
+    <a id="bootGuideLink" class="boot-guide-primary" href="http://127.0.0.1:5173/">打开 http://127.0.0.1:5173/</a>
+    <p id="bootGuideStatus" class="boot-guide-status">正在检测本地开发服务…</p>
+    <div class="boot-guide-foot">
+      <button type="button" id="bootGuideRetry" class="boot-guide-ghost">重新检测</button>
+      <span>以 <code>file://</code> 打开时浏览器会拦截 ES Module 与 <code>/api</code> 请求，样式会丢失、登录按钮不会有任何反应。按第 1 步启动 Vite 后，本页会自动跳转。</span>
+    </div>
+  </div>
+</div>
+
+<script>
+/* 普通脚本（非 module）：即使 Vite / ES Module 全部失效也能执行。 */
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var params = new URLSearchParams(location.search);
+  var TARGET = params.get('dev') || 'http://127.0.0.1:5173/';
+  var root = document.documentElement;
+  var shown = false;
+  window.__APP_BOOTED__ = false;
+
+  function showGuide(reason) {
+    if (shown) return;
+    shown = true;
+    root.classList.add('boot-guide-on');
+    $('bootGuideReason').textContent = reason;
+    $('bootGuide').hidden = false;
+  }
+  window.__showBootGuide = showGuide;
+  window.__hideBootGuide = function () {
+    if (!shown) return;
+    root.classList.remove('boot-guide-on');
+    $('bootGuide').hidden = true;
+    shown = false;
+  };
+  function setStatus(text) { $('bootGuideStatus').textContent = text; }
+
+  /* no-cors 探测：只要本地服务在监听就视为可用，不读取响应内容。 */
+  function probe() {
+    return new Promise(function (resolve) {
+      var done = false;
+      var timer = setTimeout(function () { finish(false); }, 1800);
+      function finish(ok) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(ok);
+      }
+      try {
+        fetch(TARGET, { mode: 'no-cors', cache: 'no-store' })
+          .then(function () { finish(true); }, function () { finish(false); });
+      } catch (err) { finish(false); }
+    });
+  }
+
+  function jump() {
+    setStatus('已检测到本地服务，正在跳转…');
+    location.replace(TARGET);
+  }
+
+  var tries = 0;
+  var MAX_TRIES = 150;   /* 约 5 分钟后停止自动轮询 */
+
+  /* 服务还没启动时持续轮询：按第 1 步启动 Vite 后无需再点任何按钮。 */
+  function autoLoop() {
+    if (!shown) return;
+    tries += 1;
+    if (tries > MAX_TRIES) {
+      setStatus('自动重试已停止：请先启动前端服务，再点「重新检测」或上方链接。');
+      return;
+    }
+    probe().then(function (ok) {
+      if (ok) { jump(); return; }
+      setStatus('未检测到本地服务：请按第 1 步启动前端；本页每 2 秒自动重试，服务就绪后会自动跳转（已检测 ' + tries + ' 次）。');
+      setTimeout(autoLoop, 2000);
+    });
+  }
+
+  function manualRetry() {
+    setStatus('正在检测本地开发服务…');
+    probe().then(function (ok) {
+      if (ok) jump();
+      else setStatus('仍未检测到服务：请先执行第 1 步启动前端服务。');
+    });
+  }
+
+  var link = $('bootGuideLink');
+  link.href = TARGET;
+  link.textContent = '打开 ' + TARGET;
+  $('bootGuideRetry').addEventListener('click', manualRetry);
+
+  if (location.protocol === 'file:') {
+    showGuide('检测到当前是用 file:// 直接打开 index.html，浏览器拦截了模块化脚本与样式导入，所以页面没有样式、登录按钮也不会响应。');
+    autoLoop();
+  } else {
+    /* 由普通静态服务器提供时 module 脚本会加载失败，用看门狗兜底。 */
+    setTimeout(function () {
+      if (!window.__APP_BOOTED__) {
+        showGuide('页面脚本没有启动。本页必须由 Vite 开发 / 预览服务提供，普通静态文件服务无法解析 CSS 与 ES Module 导入。');
+        setStatus('请改用 npm run dev 启动的 Vite 服务地址。');
+      }
+    }, 8000);
+  }
+})();
+</script>
 
 <script type="module" src="/src/main.js"></script>
 </body>

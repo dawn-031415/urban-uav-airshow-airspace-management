@@ -19,6 +19,7 @@ export default defineConfig({
     port: 4173,
     proxy: {
       '/api': { target: backend, changeOrigin: true },
+      '/media': { target: backend, changeOrigin: true },
     },
   },
   build: {
