@@ -19,6 +19,10 @@ from accounts.views import MeView
 from airspace.views import AirspaceZoneViewSet, NoFlyZoneViewSet
 from applications.views import FlightApplicationViewSet
 from audit.views import OperationLogViewSet
+from compliance.views import (AnalyticsView, CommandCenterView, DashboardView,
+                              MaterialFileViewSet, NotificationViewSet,
+                              PrecheckView, RulesMetadataView,
+                              RuntimeSettingViewSet, TerrainSampleViewSet)
 
 router = DefaultRouter()
 router.register("zones", AirspaceZoneViewSet, basename="zone")
@@ -27,6 +31,12 @@ router.register("applications", FlightApplicationViewSet,
                 basename="application")
 router.register("operation-logs", OperationLogViewSet,
                 basename="operationlog")
+# 合规规则引擎（参考江西低空运行平台）
+router.register("settings", RuntimeSettingViewSet, basename="setting")
+router.register("notifications", NotificationViewSet, basename="notification")
+router.register("materials", MaterialFileViewSet, basename="material")
+router.register("terrain-samples", TerrainSampleViewSet,
+                basename="terrainsample")
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -35,6 +45,12 @@ urlpatterns = [
     path("api/auth/token/refresh/", TokenRefreshView.as_view(),
          name="token_refresh"),
     path("api/auth/me/", MeView.as_view(), name="me"),
+    path("api/rules/", RulesMetadataView.as_view(), name="rules-metadata"),
+    path("api/precheck/", PrecheckView.as_view(), name="precheck"),
+    path("api/dashboard/", DashboardView.as_view(), name="dashboard"),
+    path("api/analytics/", AnalyticsView.as_view(), name="analytics"),
+    path("api/command-center/", CommandCenterView.as_view(),
+         name="command-center"),
     path("api/", include(router.urls)),
 ]
 

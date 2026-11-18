@@ -1,4 +1,7 @@
 """applications 应用：飞行申请、机型资料、附件与审核记录。"""
+import json
+import math
+
 from django.conf import settings
 from django.contrib.gis.db import models as gis_models
 from django.db import models
@@ -11,6 +14,7 @@ class FlightApplication(models.Model):
         SUBMITTED = "submitted", "待审核"
         APPROVED = "approved", "已批复"
         REJECTED = "rejected", "已驳回"
+        RETURNED = "returned", "退回补充"
         CANCELLED = "cancelled", "已取消"
         EXPIRED = "expired", "已过期"
 
@@ -43,11 +47,57 @@ class FlightApplication(models.Model):
     end_time = models.DateTimeField("结束时间")
     max_altitude_m = models.IntegerField("最高真高(米)")
     drone_total = models.IntegerField("无人机总架数", default=1)
+    is_night = models.BooleanField("是否夜间飞行", default=False)
+    expected_audience = models.IntegerField("预计观众人数", default=0,
+                                           help_text="用于风险评分与材料核验，0 表示未采集")
+
+    # ---- 参考 db.js 的 applications 列（在本项目字段之上补齐） ----
+    organizer = models.CharField("主办 / 组织单位", max_length=200, blank=True)
+    activity_type = models.CharField("活动类型", max_length=32, blank=True)
+    takeoff_lng = models.FloatField("起降点经度", null=True, blank=True)
+    takeoff_lat = models.FloatField("起降点纬度", null=True, blank=True)
+    center_lng = models.FloatField("区域中心经度", null=True, blank=True)
+    center_lat = models.FloatField("区域中心纬度", null=True, blank=True)
+    alt_lower_m = models.IntegerField("最低真高(米)", default=0)
+    takeoff_ground_elevation = models.FloatField("起降点地面高程(米)", default=0)
+    terrain_elevation = models.FloatField("区域地形高程(米)", default=0)
+    alt_lower_agl = models.FloatField("最低离地高 AGL(米)", null=True, blank=True)
+    alt_upper_agl = models.FloatField("最高离地高 AGL(米)", null=True, blank=True)
+    max_takeoff_weight_kg = models.FloatField("最大起飞重量(kg)", default=15)
+    max_speed_ms = models.FloatField("最大飞行速度(m/s)", default=15)
+    uav_category = models.CharField("无人机类别", max_length=32, blank=True)
+    materials_json = models.JSONField("已核验材料编码", default=list, blank=True)
+    precheck_json = models.JSONField("合规预审快照", null=True, blank=True)
+    approval_route_json = models.JSONField("审批路径建议", null=True, blank=True)
+    conditions_json = models.JSONField("批复附加条件", default=list, blank=True)
+    filing_no = models.CharField("备案编号", max_length=64, unique=True,
+                                 null=True, blank=True)
+    decision_note = models.TextField("审核决定说明", blank=True)
+    lock_expire_at = models.DateTimeField("审核锁定到期", null=True, blank=True)
+    notes = models.TextField("备注", blank=True)
+    reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                 on_delete=models.PROTECT,
+                                 related_name="decided_applications",
+                                 verbose_name="审核人")
+    reviewer_name = models.CharField("审核人姓名", max_length=64, blank=True)
+
+    class RiskLevel(models.TextChoices):
+        UNRATED = "unrated", "未评级"
+        LOW = "low", "低"
+        MEDIUM = "medium", "中"
+        HIGH = "high", "高"
+        CRITICAL = "critical", "极高"
 
     status = models.CharField("状态", max_length=16,
                               choices=Status.choices, default=Status.DRAFT)
     conflict_level = models.CharField("冲突级别", max_length=16, default="unchecked")
     conflict_snapshot = models.JSONField("冲突快照", null=True, blank=True)
+    # 风险评分引擎输出（参考江西低空运行平台 riskScore 算法）
+    risk_score = models.IntegerField("风险评分", null=True, blank=True)
+    risk_level = models.CharField("风险等级", max_length=16,
+                                 choices=RiskLevel.choices,
+                                 default=RiskLevel.UNRATED)
+    risk_factors = models.JSONField("风险因子明细", null=True, blank=True)
     submitted_at = models.DateTimeField("提交时间", null=True, blank=True)
     decided_at = models.DateTimeField("批复时间", null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -58,6 +108,8 @@ class FlightApplication(models.Model):
         indexes = [
             models.Index(fields=["status", "start_time"]),
             models.Index(fields=["applicant", "-created_at"]),
+            models.Index(fields=["start_time", "end_time"],
+                         name="idx_app_time_window"),
         ]
         constraints = [
             models.CheckConstraint(condition=Q(end_time__gt=models.F("start_time")),
@@ -73,6 +125,53 @@ class FlightApplication(models.Model):
 
     def __str__(self):
         return f"{self.application_no} {self.title}"
+
+    def as_reference_payload(self) -> dict:
+        """把申请单转换为参考 rules.precheck() 接受的载荷。"""
+        geom = None
+        if self.flight_area is not None:
+            geom = json.loads(self.flight_area.geojson)
+        elif self.center_point is not None and self.radius_m:
+            delta_lng = self.radius_m / (111_320 * max(0.1, math.cos(
+                math.radians(self.center_point.y))))
+            delta_lat = self.radius_m / 110_540
+            x, y = self.center_point.x, self.center_point.y
+            geom = {"type": "MultiPolygon", "coordinates": [[[
+                [x - delta_lng, y - delta_lat], [x + delta_lng, y - delta_lat],
+                [x + delta_lng, y + delta_lat], [x - delta_lng, y + delta_lat],
+                [x - delta_lng, y - delta_lat],
+            ]]]}
+
+        heaviest_g = max((d.max_takeoff_weight_g or 0 for d in self.drones.all()),
+                         default=0)
+        center_lng = self.center_lng or (self.center_point.x if self.center_point else self.takeoff_lng)
+        center_lat = self.center_lat or (self.center_point.y if self.center_point else self.takeoff_lat)
+        return {
+            "activityName": self.title,
+            "organizer": self.organizer or self.applicant.real_name or "演示申请者",
+            "activityType": self.activity_type or self.purpose,
+            "geom": geom,
+            "centerLng": center_lng,
+            "centerLat": center_lat,
+            "takeoffLng": self.takeoff_lng or center_lng,
+            "takeoffLat": self.takeoff_lat or center_lat,
+            "altLower": self.alt_lower_m,
+            "altUpper": self.max_altitude_m,
+            "takeoffGroundElevation": self.takeoff_ground_elevation,
+            "terrainElevation": self.terrain_elevation,
+            "formationCount": self.drone_total,
+            "expectedAudience": self.expected_audience,
+            "isNight": self.is_night,
+            "startTime": self.start_time.isoformat(),
+            "endTime": self.end_time.isoformat(),
+            "uavCategory": self.uav_category,
+            "maxTakeoffWeightKg": self.max_takeoff_weight_kg
+                                  or (heaviest_g / 1000 if heaviest_g else 15),
+            "maxSpeedMs": self.max_speed_ms,
+            "materials": self.materials_json
+                         or [a.category for a in self.attachments.all()],
+            "notes": self.notes or self.description,
+        }
 
 
 class DroneInfo(models.Model):
@@ -121,6 +220,8 @@ class ReviewRecord(models.Model):
     class Action(models.TextChoices):
         APPROVE = "approve", "批复"
         REJECT = "reject", "驳回"
+        CONDITIONAL = "conditional", "附条件批复"
+        RETURN = "return", "退回补充"
 
     application = models.ForeignKey(FlightApplication, on_delete=models.CASCADE,
                                     related_name="reviews")

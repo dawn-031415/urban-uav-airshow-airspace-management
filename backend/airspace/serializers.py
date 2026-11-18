@@ -11,13 +11,19 @@ class AirspaceZoneSerializer(serializers.ModelSerializer):
     boundary = GeometryField(expected=MultiPolygon)
     zone_type_display = serializers.CharField(
         source="get_zone_type_display", read_only=True)
+    reference_zone_type = serializers.CharField(
+        source="reference_type", read_only=True)
 
     class Meta:
         model = AirspaceZone
         fields = [
-            "id", "code", "name", "zone_type", "zone_type_display", "boundary",
-            "min_altitude_m", "max_altitude_m", "is_active", "description",
-            "created_at", "updated_at",
+            "id", "code", "name", "zone_type", "zone_type_display",
+            "reference_zone_type", "boundary",
+            "min_altitude_m", "max_altitude_m",
+            # 参考平台 airspace_zones 列
+            "strictness", "capacity", "effective_from", "effective_to",
+            "rule_text", "source", "color", "version",
+            "is_active", "description", "created_at", "updated_at",
         ]
 
 

@@ -40,6 +40,7 @@ INSTALLED_APPS = [
     "airspace",
     "applications",
     "audit",
+    "compliance",       # 合规规则引擎（参考江西低空运行平台 rules.js / db.js）
 ]
 
 MIDDLEWARE = [

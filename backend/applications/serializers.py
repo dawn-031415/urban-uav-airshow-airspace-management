@@ -61,6 +61,8 @@ class FlightApplicationSerializer(serializers.ModelSerializer):
         source="get_status_display", read_only=True)
     purpose_display = serializers.CharField(
         source="get_purpose_display", read_only=True)
+    risk_level_display = serializers.CharField(
+        source="get_risk_level_display", read_only=True)
 
     class Meta:
         model = FlightApplication
@@ -69,14 +71,28 @@ class FlightApplicationSerializer(serializers.ModelSerializer):
             "description", "applicant", "applicant_info", "zone", "zone_info",
             "flight_area", "center_point", "radius_m",
             "start_time", "end_time", "max_altitude_m", "drone_total",
+            "is_night", "expected_audience",
+            # 参考平台 applications 列
+            "organizer", "activity_type", "takeoff_lng", "takeoff_lat",
+            "center_lng", "center_lat", "alt_lower_m",
+            "takeoff_ground_elevation", "terrain_elevation",
+            "alt_lower_agl", "alt_upper_agl",
+            "max_takeoff_weight_kg", "max_speed_ms", "uav_category",
+            "materials_json", "precheck_json", "approval_route_json",
+            "conditions_json", "filing_no", "decision_note",
+            "lock_expire_at", "notes", "reviewer", "reviewer_name",
             "status", "status_display", "conflict_level", "conflict_snapshot",
+            "risk_score", "risk_level", "risk_level_display", "risk_factors",
             "submitted_at", "decided_at", "created_at", "updated_at",
             "drones", "attachments", "reviews",
         ]
         read_only_fields = [
             "id", "application_no", "applicant", "status", "conflict_level",
-            "conflict_snapshot", "submitted_at", "decided_at",
-            "created_at", "updated_at",
+            "conflict_snapshot", "risk_score", "risk_level", "risk_factors",
+            "alt_lower_agl", "alt_upper_agl", "uav_category",
+            "materials_json", "precheck_json", "approval_route_json",
+            "filing_no", "decision_note", "reviewer", "reviewer_name",
+            "submitted_at", "decided_at", "created_at", "updated_at",
         ]
 
     def get_applicant_info(self, obj):

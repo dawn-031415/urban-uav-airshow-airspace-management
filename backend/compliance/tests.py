@@ -1,0 +1,271 @@
+"""参考规则引擎的纯函数单元测试（不依赖数据库 / PostGIS）。
+
+覆盖 geometry.js 与 rules.js 移植过来的全部关键路径，特别是 CMP-* 判定的
+BLOCK / WARN / PASS 分支与阈值边界。
+"""
+from datetime import datetime, timedelta, timezone
+
+from django.test import SimpleTestCase
+
+from . import geometry as geo
+from . import rules
+
+UTC = timezone.utc
+FUTURE_START = "2026-12-20T12:00:00Z"
+FUTURE_END = "2026-12-20T13:00:00Z"
+
+
+def suitable_zone(**kwargs):
+    zone = {
+        "id": 1,
+        "zone_code": "TEST-SF-001",
+        "name": "演示适飞空域",
+        "zone_type": "SUITABLE",
+        "strictness": geo.STRICTNESS["SUITABLE"],
+        "geometry": geo.rectangle(120.15, 30.25, 1.0, 1.0),
+        "alt_lower": 0,
+        "alt_upper": 120,
+        "capacity": 6,
+        "effective_from": None,
+        "effective_to": None,
+    }
+    zone.update(kwargs)
+    return zone
+
+
+def body(**kwargs):
+    payload = {
+        "activityName": "滨江灯光表演",
+        "organizer": "演示文化传媒有限公司",
+        "activityType": "performance",
+        "geom": geo.rectangle(120.15, 30.25, 0.012, 0.008),
+        "centerLng": 120.15, "centerLat": 30.25,
+        "takeoffLng": 120.15, "takeoffLat": 30.25,
+        "altLower": 50, "altUpper": 95,
+        "startTime": FUTURE_START, "endTime": FUTURE_END,
+        "formationCount": 320, "expectedAudience": 6500, "isNight": True,
+        "maxTakeoffWeightKg": 15, "maxSpeedMs": 15,
+        "materials": ["M01", "M02", "M03", "M04", "M05", "M07", "M09"],
+    }
+    payload.update(kwargs)
+    return payload
+
+
+def context(zones=None, now="2026-12-01T00:00:00Z", **kwargs):
+    return {"zones": zones if zones is not None else [suitable_zone()],
+            "now": now, **kwargs}
+
+
+def levels(result):
+    return {f["ruleId"]: f["level"] for f in result["findings"]}
+
+
+class GeometryTests(SimpleTestCase):
+    def test_rectangle_and_normalize(self):
+        rect = geo.rectangle(120.15, 30.25, 0.012, 0.008)
+        self.assertEqual(rect["type"], "Polygon")
+        self.assertEqual(len(rect["coordinates"][0]), 5)
+        self.assertIs(geo.normalize_geometry(rect), rect)
+        with self.assertRaises(ValueError):
+            geo.normalize_geometry({"type": "Point", "coordinates": [1, 2]})
+        with self.assertRaises(ValueError):
+            geo.normalize_geometry({"type": "Polygon", "coordinates": [[[1, 2]]]})
+
+    def test_point_area_bbox_and_intersects(self):
+        a = geo.rectangle(120.15, 30.25, 0.012, 0.008)
+        b = geo.rectangle(120.153, 30.251, 0.012, 0.008)
+        self.assertTrue(geo.point_in_geometry(120.15, 30.25, a))
+        self.assertFalse(geo.point_in_geometry(121.0, 31.0, a))
+        self.assertGreater(geo.geometry_area_m2(a), 1_000_000)
+        self.assertEqual(geo.bbox_of_geometry(a)["minLng"], 120.144)
+        hit = geo.intersects(a, b)
+        self.assertTrue(hit["intersects"])
+        self.assertGreater(hit["areaM2"], 0)
+        self.assertLessEqual(hit["overlapRatio"], 1)
+        far = geo.rectangle(121.0, 31.0, 0.01, 0.01)
+        self.assertFalse(geo.intersects(a, far)["intersects"])
+
+    def test_distance_and_centroid(self):
+        a = {"lng": 120.15, "lat": 30.25}
+        b = {"lng": 120.16, "lat": 30.25}
+        self.assertAlmostEqual(geo.distance_meters(a, b) / 1000, 0.96, delta=0.05)
+        center = geo.centroid_of_geometry(geo.rectangle(120.15, 30.25))
+        self.assertAlmostEqual(center["lng"], 120.1488, places=3)
+
+    def test_interval_overlaps(self):
+        hit = geo.interval_overlap(
+            "2026-12-20T12:00:00Z", "2026-12-20T13:00:00Z",
+            "2026-12-20T12:30:00Z", "2026-12-20T13:30:00Z", 30)
+        self.assertTrue(hit["overlaps"])
+        self.assertEqual(hit["overlapMinutes"], 60)
+        miss = geo.interval_overlap(
+            "2026-12-20T12:00:00Z", "2026-12-20T13:00:00Z",
+            "2026-12-20T15:00:00Z", "2026-12-20T16:00:00Z", 30)
+        self.assertFalse(miss["overlaps"])
+        vertical = geo.numeric_interval_overlap(50, 95, 100, 150, 30)
+        self.assertTrue(vertical["overlaps"])
+        self.assertAlmostEqual(vertical["overlapMeters"], 25)
+
+    def test_zone_selection_sorted_by_strictness(self):
+        zones = [suitable_zone(),
+                 suitable_zone(id=2, zone_code="TEST-CT-001", zone_type="CONTROLLED",
+                               strictness=3)]
+        at = datetime(2026, 12, 1, tzinfo=UTC)
+        self.assertEqual(geo.zone_at_point(zones, 120.15, 30.25, at)[0]["id"], 2)
+        self.assertEqual(len(geo.intersecting_zones(
+            zones, geo.rectangle(120.15, 30.25), at)), 2)
+        expired = suitable_zone(id=3, effective_to="2026-01-01T00:00:00Z")
+        self.assertEqual(len(geo.zone_at_point([expired], 120.15, 30.25, at)), 0)
+
+    def test_classify_uav_thresholds(self):
+        self.assertEqual(geo.classify_uav({"maxTakeoffWeightKg": 0.2}), "微型")
+        self.assertEqual(geo.classify_uav({"maxTakeoffWeightKg": 1}), "轻型")
+        self.assertEqual(geo.classify_uav({"maxTakeoffWeightKg": 10}), "小型")
+        self.assertEqual(geo.classify_uav({"maxTakeoffWeightKg": 20}), "中型")
+        self.assertEqual(geo.classify_uav({"maxTakeoffWeightKg": 200}), "大型")
+        self.assertTrue(geo.needs_special_approval({"maxSpeedMs": 120}))
+
+
+class RulesTests(SimpleTestCase):
+    def test_defaults_and_constants(self):
+        self.assertEqual(rules.DEFAULT_CONFIG["maxFormationCount"], 1500)
+        self.assertEqual(rules.DEFAULT_CONFIG["legalCutoffHour"], 12)
+        self.assertEqual(len(rules.MATERIALS), 9)
+        self.assertEqual(sum(rules.RISK_WEIGHTS.values()), 1.0)
+        self.assertEqual(len(rules.RULE_CATALOG), 16)
+
+    def test_normalize_application_validation(self):
+        normalized = rules.normalize_application(body())
+        self.assertEqual(normalized["formationCount"], 320)
+        self.assertEqual(normalized["activityName"], "滨江灯光表演")
+        with self.assertRaises(ValueError):
+            rules.normalize_application(body(activityName="X"))
+        with self.assertRaises(ValueError):
+            rules.normalize_application(body(organizer="Y"))
+        with self.assertRaises(ValueError):
+            rules.normalize_application(body(endTime="2026-12-20T11:00:00Z"))
+        with self.assertRaises(ValueError):
+            rules.normalize_application(body(altUpper=2000))
+        # 兼容本项目的 snake_case 字段
+        snake = {"title": "城市灯光秀", "organization": "演示单位",
+                 "drone_total": 12, "expected_audience": 500,
+                 "max_altitude_m": 90, "start_time": FUTURE_START,
+                 "end_time": FUTURE_END}
+        self.assertEqual(rules.normalize_application(snake)["formationCount"], 12)
+
+    def test_compute_height_with_terrain_offset(self):
+        height = rules.compute_height({
+            "altLower": 50, "altUpper": 95,
+            "takeoffGroundElevation": 30, "terrainElevation": 10,
+        })
+        self.assertEqual(height["groundOffset"], 20)
+        self.assertEqual(height["altLowerAgl"], 70)
+        self.assertEqual(height["altUpperAgl"], 115)
+
+    def test_risk_score_thresholds(self):
+        payload = rules.normalize_application(body())
+        low = rules.risk_score({**payload, "formationCount": 1,
+                                "expectedAudience": 0, "isNight": False}, None)
+        self.assertEqual(low["level"], "LOW")
+        high = rules.risk_score({**payload, "formationCount": 1000,
+                                 "expectedAudience": 25_000, "isNight": True},
+                                {"strictness": 5})
+        self.assertEqual(high["level"], "CRITICAL")
+        self.assertLessEqual(high["score"], 100)
+
+    def test_required_materials_conditional(self):
+        payload = rules.normalize_application(body())
+        height = rules.compute_height(payload)
+        base = rules.required_material_codes(payload, height, [])
+        self.assertIn("M07", base)          # 夜间
+        self.assertNotIn("M09", base)       # 320 架 / 6500 观众均未越阈值
+        large = rules.required_material_codes(
+            {**payload, "expectedAudience": 9000}, height, [])
+        self.assertIn("M09", large)         # >8000 观众触发大型活动报备
+        controlled = rules.required_material_codes(
+            payload, height, [{"strictness": 3}])
+        self.assertIn("M08", controlled)
+        self.assertIn("M06", controlled)
+        self.assertNotIn("M08", base)
+
+    def test_recommendation_sla_and_departments(self):
+        payload = rules.normalize_application(body())
+        height = rules.compute_height(payload)
+        for level, sla in [("CRITICAL", 15), ("HIGH", 10),
+                           ("MEDIUM", 7), ("LOW", 5)]:
+            route = rules.recommendation_for_risk(
+                {"level": level}, [], height, payload)
+            self.assertEqual(route["slaWorkingDays"], sla)
+        route = rules.recommendation_for_risk(
+            {"level": "CRITICAL"}, [], height,
+            {**payload, "expectedAudience": 25_000})
+        self.assertIn("公安", route["countersignDepts"])
+        self.assertIn("应急管理", route["countersignDepts"])
+        self.assertTrue(route["needOnsiteInspection"])
+
+    def test_precheck_all_pass(self):
+        result = rules.precheck(body(), context())
+        self.assertEqual(result["overallLevel"], "PASS")
+        self.assertFalse(result["hasBlock"])
+        self.assertEqual(result["risk"]["level"], "MEDIUM")
+        self.assertEqual(len(result["checklist"]), 6)
+        self.assertTrue(all(c["uploaded"] for c in result["checklist"]))
+        self.assertEqual(levels(result)["CMP-ZONE-005"], "PASS")
+        self.assertEqual(levels(result)["CMP-MAT-002"], "PASS")
+        self.assertEqual(result["computed"]["areaM2"] > 0, True)
+
+    def test_precheck_zone_blocks_and_warns(self):
+        no_fly = suitable_zone(zone_type="NO_FLY", strictness=5, capacity=0)
+        self.assertEqual(levels(rules.precheck(
+            body(), context(zones=[no_fly])))["CMP-ZONE-002"], "BLOCK")
+        temp = suitable_zone(zone_type="TEMP_CONTROL", strictness=4)
+        self.assertEqual(levels(rules.precheck(
+            body(), context(zones=[temp])))["CMP-ZONE-003"], "BLOCK")
+        controlled = suitable_zone(zone_type="CONTROLLED", strictness=3)
+        self.assertEqual(levels(rules.precheck(
+            body(), context(zones=[controlled])))["CMP-ZONE-004"], "WARN")
+        self.assertEqual(levels(rules.precheck(
+            body(), context(zones=[])))["CMP-ZONE-001"], "BLOCK")
+
+    def test_precheck_altitude_time_scale_material(self):
+        self.assertEqual(levels(rules.precheck(body(altLower=100, altUpper=90),
+                                               context()))["CMP-ALT-001"], "BLOCK")
+        self.assertEqual(levels(rules.precheck(body(altUpper=150),
+                                               context()))["CMP-ALT-002"], "WARN")
+        self.assertEqual(levels(rules.precheck(body(formationCount=2000),
+                                               context()))["CMP-SCALE-001"], "BLOCK")
+        self.assertEqual(levels(rules.precheck(body(materials=[]),
+                                               context()))["CMP-MAT-001"], "BLOCK")
+        self.assertEqual(levels(rules.precheck(
+            body(), context(now="2026-12-21T00:00:00Z")))["CMP-TIME-001"], "BLOCK")
+        self.assertEqual(levels(rules.precheck(
+            body(), context(now="2026-12-18T00:00:00Z")))["CMP-TIME-002"], "WARN")
+
+    def test_precheck_verified_material_codes_override(self):
+        result = rules.precheck(
+            body(materials=[]),
+            context(verifiedMaterialCodes=["M01", "M02", "M03", "M04", "M05",
+                                          "M07", "M09"]))
+        self.assertEqual(levels(result)["CMP-MAT-002"], "PASS")
+        self.assertEqual(result["normalized"]["materials"][0], "M01")
+
+    def test_slot_capacity(self):
+        payload = rules.normalize_application(body())
+        existing = [{
+            "application_no": "FA0001",
+            "start_time": "2026-12-20T12:20:00Z",
+            "end_time": "2026-12-20T13:20:00Z",
+            "alt_lower_agl": 40, "alt_upper_agl": 110,
+        }] * 6
+        slot = rules.check_slot_capacity(payload, existing, [suitable_zone()])
+        self.assertEqual(slot["capacity"], 6)
+        self.assertEqual(slot["occupied"], 6)
+        self.assertTrue(slot["blocked"])
+        self.assertEqual(slot["available"], 0)
+        empty = rules.check_slot_capacity(payload, [], [suitable_zone()])
+        self.assertFalse(empty["blocked"])
+
+    def test_build_finding_shape(self):
+        finding = rules.build_finding("CMP-X-001", "zone", "BLOCK", "标题")
+        self.assertEqual(set(finding), {"ruleId", "category", "level", "title",
+                                        "legalBasis", "advice", "evidence"})

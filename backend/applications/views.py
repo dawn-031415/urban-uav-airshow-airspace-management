@@ -19,6 +19,7 @@ from rest_framework.response import Response
 
 from airshow.permissions import IsReviewer
 from audit.services import log_action
+from compliance import services as compliance_services
 from .models import Attachment, FlightApplication
 from .serializers import (AttachmentSerializer, FlightApplicationSerializer)
 from .services.conflict import (RULE_VERSION, apply_check_result,
@@ -56,6 +57,34 @@ def _conflict_payload(result) -> dict:
         "items": [asdict(item) for item in result.items],
         "rule_version": RULE_VERSION,
     }
+
+
+def _reference_precheck_payload(result: dict, conflict_snapshot=None) -> dict:
+    """参考规则引擎结果 + 既有前端所需的 snake_case 别名。
+
+    主数据一律来自 compliance.rules.precheck()（CMP-* 判定、评分环、材料清单、
+    审批路径），别名只为保证既有前端与验证脚本不因字段改名而失效。
+    """
+    from django.utils import timezone
+
+    overall = result.get("overallLevel", "PASS")
+    route = result.get("route") or {}
+    payload = dict(result)
+    payload.update({
+        "level": {"BLOCK": "blocking", "WARN": "warning"}.get(overall, "pass"),
+        "blocked": bool(result.get("hasBlock")),
+        "checked_at": timezone.now().isoformat(),
+        "rule_version": result.get("ruleVersion", "jx-2026.11.07-r2"),
+        "materials": result.get("checklist", []),
+        "recommendation": {
+            "sla_working_days": route.get("slaWorkingDays"),
+            "countersign_depts": route.get("countersignDepts", []),
+            "need_onsite_inspection": route.get("needOnsiteInspection", False),
+            "path_name": route.get("pathName", ""),
+        },
+        "conflict": conflict_snapshot or result.get("spatialConflict"),
+    })
+    return payload
 
 
 class FlightApplicationViewSet(viewsets.ModelViewSet):
@@ -121,6 +150,21 @@ class FlightApplicationViewSet(viewsets.ModelViewSet):
             raise ValidationError({"flight_area": str(exc)})
         return Response(_conflict_payload(result))
 
+    @action(detail=True, methods=["get"], url_path="precheck")
+    def precheck(self, request, pk=None):
+        """GET /api/applications/{id}/precheck/ —— 参考平台合规预审（纯读）。
+
+        主结果来自 compliance.rules.precheck()：CMP-ZONE / CMP-ALT / CMP-TIME /
+        CMP-SCALE / CMP-MAT / CMP-UAV 全套判定、riskScore 风险评分、M01~M09
+        材料清单、审批路径建议、时间槽容量；另附 C-01~C-08 空间冲突快照。
+        """
+        application = self.get_object()
+        try:
+            result = compliance_services.precheck_application(application)
+        except (ValueError, KeyError, TypeError) as exc:
+            raise ValidationError({"detail": str(exc)})
+        return Response(_reference_precheck_payload(result))
+
     # ---------- 状态迁移 ----------
 
     @action(detail=True, methods=["post"], url_path="submit")
@@ -141,14 +185,19 @@ class FlightApplicationViewSet(viewsets.ModelViewSet):
                 raise InvalidState("申请已被处理，请刷新后重试")
 
             try:
-                result = check_conflicts(application)
+                conflict = check_conflicts(application)
+                reference = compliance_services.precheck_application(
+                    application, with_spatial=False)
             except ValueError as exc:
                 raise ValidationError({"flight_area": str(exc)})
-            if result.blocked:
-                # 阻断级冲突不落库，直接把判定依据返回给前端
-                raise ConflictBlocked(_conflict_payload(result))
+            if conflict.blocked:
+                # 阻断级空间冲突不落库，直接把判定依据返回给前端
+                raise ConflictBlocked(_conflict_payload(conflict))
 
-            apply_check_result(application, result)
+            apply_check_result(application, conflict)
+            # 写回参考规则引擎的结论：风险分、CMP 判定快照、审批路径、
+            # AGL 高度、机型类别与已核验材料（由 transition 一并 save）
+            compliance_services.apply_precheck_result(application, reference)
             _advisory_lock(LOCK_NO_SEQUENCE)   # 保护受理编号流水
             try:
                 application = transition(application, "submit", actor=request.user)
@@ -158,7 +207,15 @@ class FlightApplicationViewSet(viewsets.ModelViewSet):
         log_action(action="application.submit", actor=request.user,
                    target=application, request=self.request,
                    detail={"application_no": application.application_no,
-                           "conflict_level": application.conflict_level})
+                           "conflict_level": application.conflict_level,
+                           "risk_score": application.risk_score,
+                           "risk_level": application.risk_level})
+        from compliance.models import Notification, notify
+        notify(None, "新的飞行申请待审核",
+               f"{application.application_no}「{application.title}」已提交，"
+               f"风险等级 {application.get_risk_level_display()}，"
+               f"建议路径：{(application.approval_route_json or {}).get('pathName', '常规审批')}",
+               level=Notification.Level.INFO)
         return Response(self.get_serializer(self.get_object()).data)
 
     @action(detail=True, methods=["post"], url_path="approve",
@@ -166,21 +223,52 @@ class FlightApplicationViewSet(viewsets.ModelViewSet):
     def approve(self, request, pk=None):
         return self._decide(request, pk, "approve")
 
+    @action(detail=True, methods=["post"], url_path="approve-with-conditions",
+            permission_classes=[IsReviewer])
+    def approve_with_conditions(self, request, pk=None):
+        """附条件批复（参考 conditions_json / 审核台 4 种决定）。"""
+        return self._decide(request, pk, "conditional")
+
     @action(detail=True, methods=["post"], url_path="reject",
             permission_classes=[IsReviewer])
     def reject(self, request, pk=None):
         return self._decide(request, pk, "reject")
 
+    @action(detail=True, methods=["post"], url_path="return",
+            permission_classes=[IsReviewer])
+    def return_for_supplement(self, request, pk=None):
+        """退回补充材料，申请者可用 revise 退回草稿重新提交。"""
+        return self._decide(request, pk, "return")
+
+    _DECISION_LABEL = {
+        "approve": "批复通过", "conditional": "附条件批复",
+        "reject": "驳回申请", "return": "退回补充",
+    }
+
     def _decide(self, request, pk, action_name):
         opinion = str(request.data.get("opinion") or "").strip()
         if not opinion:
-            raise ValidationError({"opinion": "批复或驳回时审核意见必填"})
+            raise ValidationError({"opinion": "审核决定必须填写意见"})
+        raw_conditions = request.data.get("conditions") or []
+        conditions = ([str(c) for c in raw_conditions]
+                      if isinstance(raw_conditions, list) else [str(raw_conditions)])
 
         with transaction.atomic():
             _advisory_lock(LOCK_APPLICATION + int(pk))
             application = (FlightApplication.objects
                            .select_for_update()
                            .get(pk=pk))
+            # 参考 applications 表的 reviewer / decision_note / conditions /
+            # filing_no / lock_expire_at 列
+            application.decision_note = opinion
+            application.reviewer = request.user
+            application.reviewer_name = (request.user.real_name
+                                         or request.user.username)
+            application.lock_expire_at = None
+            if action_name == "conditional":
+                application.conditions_json = conditions
+            if action_name in ("approve", "conditional") and not application.filing_no:
+                application.filing_no = compliance_services.next_filing_no()
             try:
                 application = transition(application, action_name,
                                          actor=request.user, opinion=opinion)
@@ -190,8 +278,23 @@ class FlightApplicationViewSet(viewsets.ModelViewSet):
         log_action(action=f"application.{action_name}", actor=request.user,
                    target=application, request=request,
                    detail={"opinion": opinion,
-                           "application_no": application.application_no})
+                           "application_no": application.application_no,
+                           "filing_no": application.filing_no})
+        self._notify_decision(application, action_name, opinion)
         return Response(self.get_serializer(self.get_object()).data)
+
+    @staticmethod
+    def _notify_decision(application, action_name, opinion):
+        from compliance.models import Notification, notify
+
+        label = FlightApplicationViewSet._DECISION_LABEL.get(action_name, "状态更新")
+        level = (Notification.Level.SUCCESS if action_name in ("approve", "conditional")
+                 else Notification.Level.WARN)
+        notify(application.applicant,
+               f"申请「{application.title}」{label}",
+               f"受理编号 {application.application_no or '草稿'}：{opinion}"
+               + (f"；备案编号 {application.filing_no}" if application.filing_no else ""),
+               level=level)
 
     @action(detail=True, methods=["post"], url_path="cancel")
     def cancel(self, request, pk=None):

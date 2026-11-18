@@ -12,9 +12,12 @@ from applications.models import FlightApplication, ReviewRecord
 ALLOWED = {
     ("draft", "submit"): FlightApplication.Status.SUBMITTED,
     ("submitted", "approve"): FlightApplication.Status.APPROVED,
+    ("submitted", "conditional"): FlightApplication.Status.APPROVED,
     ("submitted", "reject"): FlightApplication.Status.REJECTED,
+    ("submitted", "return"): FlightApplication.Status.RETURNED,
     ("submitted", "cancel"): FlightApplication.Status.CANCELLED,
     ("rejected", "revise"): FlightApplication.Status.DRAFT,
+    ("returned", "revise"): FlightApplication.Status.DRAFT,
     ("approved", "expire"): FlightApplication.Status.EXPIRED,
 }
 
@@ -22,10 +25,20 @@ ALLOWED = {
 ACTOR_ROLE = {
     "submit": "applicant",
     "approve": "reviewer",
+    "conditional": "reviewer",
     "reject": "reviewer",
+    "return": "reviewer",
     "cancel": "applicant",
     "revise": "applicant",
     "expire": "system",
+}
+
+# 状态机动作 -> 审核记录动作（参考审核台 4 种决定）
+REVIEW_ACTION = {
+    "approve": ReviewRecord.Action.APPROVE,
+    "conditional": ReviewRecord.Action.CONDITIONAL,
+    "reject": ReviewRecord.Action.REJECT,
+    "return": ReviewRecord.Action.RETURN,
 }
 
 
@@ -47,8 +60,8 @@ def transition(application, action: str, *, actor=None, opinion: str = "",
 
     # 先完成全部校验，再变更内存状态：
     # 否则抛异常时调用方持有的对象已被改成目标状态（脏对象）。
-    if action in ("approve", "reject") and not opinion.strip():
-        raise ValidationError("批复或驳回时审核意见必填")
+    if action in REVIEW_ACTION and not opinion.strip():
+        raise ValidationError("审核决定必须填写意见")
 
     application.status = target
 
@@ -56,21 +69,26 @@ def transition(application, action: str, *, actor=None, opinion: str = "",
         application.submitted_at = timezone.now()
         if not application.application_no:
             application.application_no = _next_no()
-    elif action in ("approve", "reject"):
+    elif action in REVIEW_ACTION:
         application.decided_at = timezone.now()
         ReviewRecord.objects.create(
             application=application,
             reviewer=actor,
-            action=action,
+            action=REVIEW_ACTION[action],
             opinion=opinion,
             status_before=before,
             status_after=application.status,
         )
     if commit:
-        # 必须包含 application_no 与冲突快照：submit 前由调用方写回内存对象，
-        # 若漏掉这些字段，编号和 conflict_snapshot 只活在内存里不会落库。
+        # 必须包含 application_no 与预审 / 风险快照：submit 前由调用方写回
+        # 内存对象，若漏掉这些字段，只会活在内存里不会落库。
         application.save(update_fields=[
             "status", "application_no", "conflict_level", "conflict_snapshot",
+            "risk_score", "risk_level", "risk_factors",
+            "precheck_json", "approval_route_json", "conditions_json",
+            "materials_json", "alt_lower_agl", "alt_upper_agl",
+            "uav_category", "filing_no", "decision_note",
+            "reviewer", "reviewer_name", "lock_expire_at", "notes",
             "zone", "submitted_at", "decided_at", "updated_at",
         ])
     return application
