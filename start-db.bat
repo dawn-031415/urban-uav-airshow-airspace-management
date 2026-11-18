@@ -1,38 +1,48 @@
 @echo off
-chcp 65001 >nul
-title 无人机空域系统 - 数据库启动助手
+setlocal
+title Drone Airspace - Database / Backend Launcher
 
 echo ==========================================
-echo   无人机空域系统 - 数据库启动助手
+echo   Drone Airspace Management System
+echo   Database + backend launcher
 echo ==========================================
 echo.
+echo NOTE: ASCII-only on purpose. cmd.exe may mis-parse UTF-8 batch files.
 
-echo [1/4] 正在进入项目目录...
-cd /d C:\Users\17501\drone-airspace-system
+cd /d "%~dp0"
 if errorlevel 1 (
-    echo [错误] 无法进入项目目录，请检查路径是否存在！
+    echo [ERROR] Cannot enter the project directory.
     pause
-    exit /b
+    exit /b 1
 )
 
-echo [2/4] 正在清理旧容器残留...
-docker compose down >nul 2>&1
+where docker >nul 2>nul
+if errorlevel 1 (
+    echo [ERROR] Docker not found. Install Docker Desktop first.
+    pause
+    exit /b 1
+)
 
-echo [3/4] 正在启动数据库 (drone_postgis)...
+echo [1/2] Starting postgis + backend (first run builds the image) ...
 docker compose up -d
+if errorlevel 1 (
+    echo [ERROR] docker compose up failed. Is Docker Desktop running?
+    pause
+    exit /b 1
+)
 
 echo.
-echo [4/4] 正在检查容器状态...
-docker ps | findstr "drone_postgis"
-
+echo [2/2] Current containers:
+docker compose ps
 echo.
-echo ==========================================
-echo   检查上方状态：
-echo   如果看到 "Up" -> 数据库就绪！
-echo   如果没看到 -> 稍等5秒后重试 docker compose up -d
-echo ==========================================
+echo Backend API : http://127.0.0.1:8000/api/
+echo Database    : localhost:5432 / work_db / gaussdb / dev_pass
 echo.
-echo 现在可以打开 DBeaver 连接 work_db 了！
-echo (localhost:5432 / gaussdb / dev_pass)
+echo First run only, run these in the project root:
+echo   docker compose exec backend python manage.py migrate
+echo   docker compose exec backend python manage.py seed_demo
+echo   docker compose exec backend python manage.py seed_reference
+echo.
+echo Then start the frontend: double-click start-frontend.bat
 echo.
 pause

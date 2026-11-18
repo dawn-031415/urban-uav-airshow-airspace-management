@@ -1,0 +1,14 @@
+# 统一文本换行：仓库内统一存 LF，检出时按平台转换。
+* text=auto
+
+# cmd.exe 无法可靠解析 LF 换行的批处理，两个启动脚本必须保持 CRLF + 纯 ASCII。
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.sh  text eol=lf
+
+# 二进制产物不做换行转换。
+*.png  binary
+*.jpg  binary
+*.zip  binary
+*.docx binary
+*.pdf  binary
