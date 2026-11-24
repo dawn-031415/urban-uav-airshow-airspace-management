@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#F5F8FC">
+  <meta name="description" content="城市无人机飞行表演空域管理系统 · 申请者服务门户（我的申请 / 新建申请 / 合规预检）">
+  <title>申请者服务门户 · 城市无人机飞行表演空域管理系统</title>
+  <style>
+    #apBootGuide[hidden] { display: none !important; }
+    #apBootGuide {
+      position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center;
+      padding: 24px; background: #F5F8FC; color: #17324D;
+      font: 14px/1.7 "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+    }
+    #apBootGuide > div {
+      max-width: 560px; padding: 30px 34px; border-radius: 16px; background: #FFF;
+      border: 1px solid #DCE6F2; box-shadow: 0 18px 50px rgba(20, 43, 69, .12);
+    }
+    #apBootGuide h1 { margin: 0 0 10px; font-size: 20px; }
+    #apBootGuide p { margin: 0 0 14px; color: #546A83; }
+    #apBootGuide code { padding: 3px 7px; border-radius: 5px; background: #EDF3FB; color: #1260AE; }
+  </style>
+</head>
+<body>
+
+<!-- ============ 申请者登录（与内部工作台完全不同的视觉与账号） ============ -->
+<section id="apLoginView" class="ap-login">
+  <div class="ap-login-card">
+    <div class="ap-brand">
+      <span class="ap-brand-mark" aria-hidden="true">◇</span>
+      <div>
+        <b>城市无人机飞行表演</b>
+        <span>APPLICANT SERVICE PORTAL · 申请者服务门户</span>
+      </div>
+    </div>
+    <div class="ap-login-head">
+      <span class="ap-eyebrow">飞行申请一站式办理</span>
+      <h1>提交一场表演，<br><em>进度随时可查</em></h1>
+      <p>填写申请 → 合规预检 → 提交受理 → 查看批复意见，全程留痕。</p>
+    </div>
+    <form id="apLoginForm" class="ap-form" autocomplete="on">
+      <label for="apLoginUsername">账号</label>
+      <input type="text" id="apLoginUsername" name="username" autocomplete="username" placeholder="请输入申请账号" required>
+      <label for="apLoginPassword">密码</label>
+      <div class="ap-password-row">
+        <input type="password" id="apLoginPassword" name="password" autocomplete="current-password" placeholder="请输入密码" required>
+        <button type="button" id="apBtnTogglePwd" aria-label="显示密码">显示</button>
+      </div>
+      <div id="apLoginError" class="ap-error" hidden></div>
+      <button type="submit" id="apBtnLogin" class="ap-primary">登录服务门户</button>
+    </form>
+    <div class="ap-demo">
+      <div class="ap-demo-head"><b>演示申请账号</b><span>点击一键填入</span></div>
+      <div class="ap-demo-list">
+        <button type="button" class="ap-demo-chip" data-user="applicant01" data-pass="app123456">
+          <b>个人申请者</b><code>applicant01</code>
+        </button>
+        <button type="button" class="ap-demo-chip" data-user="org01" data-pass="org123456">
+          <b>单位申请者</b><code>org01</code>
+        </button>
+      </div>
+    </div>
+    <a class="ap-switch" href="./index.html">内部人员？前往审批工作台 →</a>
+    <p class="ap-footnote">合规预检为纯读校验，不会改变申请状态；演示坐标均为虚构值。</p>
+  </div>
+</section>
+
+<!-- ============ 申请者工作台 ============ -->
+<section id="apWorkspace" class="ap-workspace" hidden>
+  <header class="ap-topbar">
+    <div class="ap-topbar-brand">
+      <span class="ap-brand-mark" aria-hidden="true">◇</span>
+      <div>
+        <b>飞行申请服务门户</b>
+        <span>城市无人机飞行表演空域管理系统</span>
+      </div>
+    </div>
+    <nav class="ap-nav" aria-label="申请者导航">
+      <button type="button" class="ap-nav-tab active" data-view="mine" aria-current="page">我的申请</button>
+      <button type="button" class="ap-nav-tab" data-view="new">新建申请</button>
+      <button type="button" class="ap-nav-tab" data-view="precheck">合规预检</button>
+    </nav>
+    <div class="ap-topbar-right">
+      <span id="apUserBadge" class="ap-user-badge"></span>
+      <button type="button" id="apBtnLogout" class="ap-ghost">退出</button>
+    </div>
+  </header>
+
+  <!-- ---------- 我的申请 ---------- -->
+  <div id="apMinePanel" class="ap-panel">
+    <div class="ap-page-head">
+      <div>
+        <span class="ap-kicker">MY APPLICATIONS</span>
+        <h2>你好，<span id="apWelcomeName">申请者</span></h2>
+        <p>在这里查看申请进度、批复意见，并对退回 / 驳回的申请修改后重新提交。</p>
+      </div>
+      <button type="button" class="ap-primary ap-start" data-view="new">＋ 新建申请</button>
+    </div>
+
+    <div id="apKpis" class="ap-kpis"></div>
+
+    <div class="ap-list-head">
+      <h3>申请列表</h3>
+      <div class="ap-list-tools">
+        <select id="apStatusFilter" aria-label="按状态筛选">
+          <option value="">全部状态</option>
+          <option value="draft">草稿</option>
+          <option value="submitted">待审核</option>
+          <option value="approved">已批复</option>
+          <option value="rejected">已驳回</option>
+          <option value="returned">退回补充</option>
+          <option value="cancelled">已取消</option>
+        </select>
+        <button type="button" id="apBtnRefreshList" class="ap-ghost">刷新</button>
+      </div>
+    </div>
+    <div id="apAppList" class="ap-app-list"></div>
+
+    <section id="apDetail" class="ap-detail" hidden>
+      <div class="ap-detail-head">
+        <div><span class="ap-kicker">APPLICATION DETAIL</span><h3>申请详情与审批记录</h3></div>
+        <button type="button" id="apBtnCloseDetail" class="ap-ghost">关闭</button>
+      </div>
+      <div id="apDetailBody"></div>
+    </section>
+  </div>
+
+  <!-- ---------- 新建 / 编辑申请 ---------- -->
+  <div id="apNewPanel" class="ap-panel" hidden>
+    <div class="ap-page-head">
+      <div>
+        <span class="ap-kicker">NEW APPLICATION</span>
+        <h2>填写飞行表演申请</h2>
+        <p>所有坐标统一 WGS84（EPSG:4326）；建议先做合规预检，再保存并提交。</p>
+      </div>
+    </div>
+    <div id="apEditingHint" class="ap-hint" hidden></div>
+
+    <form id="apForm" class="ap-form-card">
+      <fieldset>
+        <legend>01 · 活动信息</legend>
+        <div class="ap-grid">
+          <label class="ap-field ap-span-2"><span>表演名称 *</span>
+            <input id="apTitle" class="ap-input" placeholder="例如：滨江之夜无人机灯光表演" required></label>
+          <label class="ap-field"><span>活动类型</span>
+            <select id="apPurpose" class="ap-input">
+              <option value="performance">商业表演</option>
+              <option value="publicity">公益宣传</option>
+              <option value="training">训练</option>
+              <option value="other">其他</option>
+            </select></label>
+          <label class="ap-field"><span>无人机总架数 *</span>
+            <input id="apDroneTotal" class="ap-input" type="number" min="1" value="8" required></label>
+          <label class="ap-field"><span>预计观众人数</span>
+            <input id="apAudience" class="ap-input" type="number" min="0" value="0"></label>
+          <label class="ap-field"><span>最高真高（米）*</span>
+            <input id="apAltitude" class="ap-input" type="number" min="1" max="1000" value="100" required></label>
+          <label class="ap-field ap-check"><input id="apNight" type="checkbox"><span>夜间飞行</span></label>
+          <label class="ap-field ap-span-2"><span>活动说明</span>
+            <textarea id="apDescription" class="ap-input" rows="2" placeholder="节目内容、安全保障措施等"></textarea></label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>02 · 飞行时段与区域</legend>
+        <div class="ap-grid">
+          <label class="ap-field"><span>起飞时间 *</span>
+            <input id="apStart" class="ap-input" type="datetime-local" required></label>
+          <label class="ap-field"><span>结束时间 *</span>
+            <input id="apEnd" class="ap-input" type="datetime-local" required></label>
+          <label class="ap-field ap-span-2"><span>飞行区域顶点（WGS84 [经度, 纬度]，JSON 数组）*</span>
+            <textarea id="apRing" class="ap-input ap-mono" rows="4" spellcheck="false"></textarea></label>
+          <div class="ap-span-2 ap-inline-note">可粘贴 GeoJSON Polygon / Feature，系统会提取第一个顶点环。</div>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>03 · 机型与操作员</legend>
+        <div class="ap-grid ap-drone-row">
+          <label class="ap-field"><span>机型</span><input id="apDroneModel" class="ap-input" placeholder="例如：M300"></label>
+          <label class="ap-field"><span>架数</span><input id="apDroneQty" class="ap-input" type="number" min="1" value="8"></label>
+          <label class="ap-field"><span>操作员</span><input id="apOperator" class="ap-input" placeholder="姓名"></label>
+          <label class="ap-field"><span>执照编号</span><input id="apLicense" class="ap-input" placeholder="选填"></label>
+        </div>
+      </fieldset>
+
+      <div class="ap-actions">
+        <button type="button" id="apBtnPrecheckForm" class="ap-secondary">先做合规预检</button>
+        <button type="button" id="apBtnSaveDraft" class="ap-secondary">保存草稿</button>
+        <button type="button" id="apBtnSubmitApp" class="ap-primary">保存并提交受理</button>
+      </div>
+    </form>
+
+    <div id="apFormResult" class="ap-result" hidden></div>
+  </div>
+
+  <!-- ---------- 独立合规预检 ---------- -->
+  <div id="apPrecheckPanel" class="ap-panel" hidden>
+    <div class="ap-page-head">
+      <div>
+        <span class="ap-kicker">COMPLIANCE PRECHECK</span>
+        <h2>合规预检（不落库）</h2>
+        <p>按服务端规则引擎判定禁飞区、高度、时段、材料与风险，结果仅供申报前自查。</p>
+      </div>
+    </div>
+    <form id="apPcForm" class="ap-form-card">
+      <fieldset>
+        <legend>活动参数</legend>
+        <div class="ap-grid">
+          <label class="ap-field"><span>活动名称 *</span><input id="apPcName" class="ap-input" value="滨江之夜无人机灯光表演" required></label>
+          <label class="ap-field"><span>组织单位 *</span><input id="apPcOrganizer" class="ap-input" value="演示文化传媒有限公司" required></label>
+          <label class="ap-field"><span>活动类型</span>
+            <select id="apPcType" class="ap-input">
+              <option value="performance">商业表演</option>
+              <option value="publicity">公益宣传</option>
+              <option value="training">训练</option>
+            </select></label>
+          <label class="ap-field"><span>编队架数</span><input id="apPcDrones" class="ap-input" type="number" min="1" value="100"></label>
+          <label class="ap-field"><span>中心经度</span><input id="apPcLng" class="ap-input" type="number" step="0.0001" value="120.15"></label>
+          <label class="ap-field"><span>中心纬度</span><input id="apPcLat" class="ap-input" type="number" step="0.0001" value="30.25"></label>
+          <label class="ap-field"><span>起飞时间</span><input id="apPcStart" class="ap-input" type="datetime-local" required></label>
+          <label class="ap-field"><span>结束时间</span><input id="apPcEnd" class="ap-input" type="datetime-local" required></label>
+          <label class="ap-field"><span>最高真高（米）</span><input id="apPcAlt" class="ap-input" type="number" min="1" value="100"></label>
+          <label class="ap-field"><span>预计观众</span><input id="apPcAudience" class="ap-input" type="number" min="0" value="1000"></label>
+          <label class="ap-field ap-check"><input id="apPcNight" type="checkbox"><span>夜间飞行</span></label>
+        </div>
+      </fieldset>
+      <div class="ap-actions">
+        <button type="submit" id="apBtnPrecheck" class="ap-primary">运行合规预检</button>
+      </div>
+    </form>
+    <div id="apPrecheckResult" class="ap-result" hidden></div>
+  </div>
+
+  <footer class="ap-status-bar" id="apStatusBar">服务门户已就绪</footer>
+</section>
+
+<div id="apToast" class="ap-toast" hidden></div>
+
+<div id="apBootGuide" hidden>
+  <div>
+    <h1>请通过本地开发服务打开申请者门户</h1>
+    <p>直接双击 HTML 文件时浏览器会拦截 ES Module。请在项目 <code>frontend/</code> 目录运行 <code>npm run dev</code>，然后访问 <code>http://127.0.0.1:5173/applicant.html</code>。</p>
+  </div>
+</div>
+<script>
+  (function () {
+    if (location.protocol === 'file:') {
+      document.getElementById('apBootGuide').hidden = false;
+    } else {
+      setTimeout(function () {
+        if (!window.__APPLICANT_BOOTED__) {
+          document.getElementById('apBootGuide').hidden = false;
+        }
+      }, 8000);
+    }
+  })();
+</script>
+<script type="module" src="/src/applicant-main.js"></script>
+</body>
+</html>
