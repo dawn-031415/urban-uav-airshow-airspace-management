@@ -13,6 +13,10 @@ https://github.com/dawn-031415/urban-uav-airshow-airspace-management
 
 ## 1. 所有者：邀请协作者（只需做一次）
 
+> **当前状态（2026-11-24）**：仓库为 Private，`cfr11223`、`haitianyimeng`、`MyAan10`
+> 三位协作者均已接受邀请并拥有 **Write** 权限，可以直接 clone / push，无需重复邀请。
+> 以下流程仅在新增成员时使用。
+
 1. 打开 <https://github.com/dawn-031415/urban-uav-airshow-airspace-management/settings/access>。
 2. **Collaborators → Add people**，输入对方的 GitHub 用户名或邮箱，发送邀请。
 3. 权限选 **Write**（能 clone、建分支、push、提 PR；**不要给 Admin**）。对方在邮箱或
@@ -48,7 +52,7 @@ git config user.email "你的GitHub绑定邮箱"
 
 ## 3. 本地跑起来（改代码前先验证基线）
 
-前置：Docker Desktop 已启动、Node.js 18+、npm。
+前置：Docker Desktop 已启动、Node.js **>= 20.19**（Vite 7 要求，见 `frontend/package.json` 的 `engines`）、npm。
 
 ```bash
 docker compose up -d                                      # PostGIS + Django 后端
@@ -58,7 +62,9 @@ docker compose exec backend python manage.py seed_reference
 cd frontend && npm install && npm run dev                 # http://127.0.0.1:5173/
 ```
 
-- 前端登录用 `reviewer01 / rev123456`（可写）或 `admin01 / adm123456`；完整账号表见 README。
+- 两个入口：`index.html` 是内部工作台（`reviewer01 / rev123456`、`admin01 / adm123456` 可写），
+  `applicant.html` 是申请者服务门户（`applicant01 / app123456`）。登录后的角色路由会自动把用户
+  送到对应门户；完整账号表见 README。
 - 地图 Key **不是必需的**：复制 `frontend/.env.example` 为 `frontend/.env.local` 后保持占位符，
   系统会自动降级为无底图坐标画板，绘制 → 提交 → 回读闭环照常可用。要用高德底图，请自行
   申请 Web 端 JS API Key 与安全密钥并填入 `.env.local`。
@@ -67,7 +73,8 @@ cd frontend && npm install && npm run dev                 # http://127.0.0.1:517
 - Windows 本机缺 GDAL/GEOS/PROJ，后端命令一律在容器内执行。
 
 改动后按 README「验收命令」跑一遍：后端 `test compliance applications` / `verify_demo` /
-`verify_api` / `verify_reference`，前端 `npm test` / `npm run verify:flow` / `npm run build`。
+`verify_api` / `verify_reference`，前端 `npm test` / `npm run verify:flow` / `npm run verify:portals` /
+`npm run verify:approval` / `npm run build`。其中 `verify:portals` 校验双门户结构与角色路由。
 
 ---
 
@@ -136,7 +143,9 @@ git push --force-with-lease origin feature/你的名字-简述   # 仅限自己�
 - 状态只能经 `applications.services.transition.transition()` 变更，禁止 `queryset.update(status=...)`；
 - 合规判定唯一真源是 `backend/compliance/rules.py`，前端只做归一化与展示；
 - 迁移文件（`*/migrations/*.py`）必须随模型改动一起提交，否则队友 migrate 后字段不一致；
-- 四个视图的面板 id 由 `main.js` 的 `PANEL_IDS` 显式映射，不要改回字符串拼接。
+- 四个视图的面板 id 由 `main.js` 的 `PANEL_IDS` 显式映射，不要改回字符串拼接；
+- 角色判定统一走 `frontend/src/roles.js` 的纯函数，前端不要自行推断业务权限；
+  新增入口页面必须同时更新 `vite.config.js` 的多页 `build.rollupOptions.input`。
 
 ---
 
