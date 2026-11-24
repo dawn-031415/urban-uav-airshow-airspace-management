@@ -44,7 +44,11 @@ drone-airspace-system/
 │   ├── audit/                   # 操作日志（只增不改不删）+ 中间件
 │   ├── Dockerfile               # python:3.12-slim + GDAL/GEOS/PROJ
 │   └── requirements.txt
-├── frontend/                    # Vite 前端工程（运行概览 / 区域登记 / 申请审核 / 指挥中心）
+├── frontend/                    # Vite 前端工程（双入口：内部工作台 + 申请者服务门户）
+│   ├── index.html               # 内部工作台（概览 / 区域登记 / 审批中心 / 指挥中心）
+│   ├── applicant.html           # 申请者服务门户（我的申请 / 新建申请 / 合规预检）
+│   ├── src/applicant-main.js    # 申请者门户入口；src/applicant.css 独立视觉
+│   ├── src/roles.js             # 双门户角色分流（纯函数）
 │   ├── src/api/                 # HTTP 客户端、JWT、空域、申请单、合规规则服务
 │   ├── src/geo/                 # GCJ-02<->WGS84、GeoJSON 几何工具（纯函数）
 │   ├── src/map/                 # 高德地图 / 无底图画板双适配器 + 飞行区域选区画板
@@ -230,22 +234,38 @@ curl -X POST -H "Authorization: Bearer $TOKEN" .../api/applications/1/submit/
 - **角色隔离**：申请者只能看本人单据；审核人员与管理员可见全部；
   非草稿不可修改或删除；规则配置写操作仅审核人员 / 管理员可用。
 
+### 双门户改造（2026-11-20）
+
+前端拆成两套独立界面，不再让申请者与内部人员共用同一个 DOM：
+
+- `/`（`frontend/index.html`）：**内部工作台**，只接受审核人员 / 管理员登录；
+  顶栏为运行概览、区域登记、审批中心、指挥中心，概览页显示「待审批 N」待办入口。
+- `/applicant.html`：**申请者服务门户**，独立浅色视觉与导航（我的申请 / 新建申请 / 合规预检），
+  不含审批队列、批复按钮、规则配置与指挥大屏；支持草稿编辑、合规预检、提交受理、
+  撤销与驳回/退回后修改重提，并展示审批意见与批复条件。
+
+角色分流由 `frontend/src/roles.js` 根据 `/api/auth/me/` 判定，双方误入都会自动回到正确门户。
+后端同步修复角色脱钩：`User.is_reviewer` 现在同时认 `role` 与 Django `is_staff/is_superuser`，
+`seed_demo` 改为 `update_or_create` 纠正历史账号角色，管理员可正常查看待审队列并批复通过。
+
 ### 验收命令
 
 ```bash
-docker compose exec backend python manage.py test compliance applications -v 1  # 35 项单测（独立测试库）
+docker compose exec backend python manage.py test compliance applications -v 1  # 37 项单测（独立测试库）
 docker compose exec backend python manage.py verify_api              # 20 项接口验收（真实库，事务回滚）
 docker compose exec backend python manage.py verify_demo             # 14 项模型层验收
 docker compose exec backend python manage.py verify_reference        # 35 项参考能力验收（真实库，事务回滚）
 
 cd frontend
-npm test                       # 33 项前端单测（纯函数，无需后端）
-npm run build                  # 生产构建
+npm test                       # 37 项前端单测（纯函数，无需后端）
+npm run build                  # 双入口生产构建（index.html + applicant.html）
 npm run verify:closure         # 32 项真实 HTTP 闭环（需后端运行）
 npm run verify:ui              # 18 项 jsdom UI 交互闭环（需后端运行）
 npm run verify:flow            # 20 项主流程 UI 闭环（内存后端，不写库）
 npm run verify:boot            # 8 项启动方式浏览器回归（file:// 兜底、自动跳转、登录后启动）
-npm run verify:console         # 12 项四视图浏览器回归（需后端：概览 / 预审 / 大屏 / 视图互斥）
+npm run verify:console         # 18 项四视图 + 双门户浏览器回归（需后端）
+npm run verify:portals         # 10 项双门户结构与管理员权限验收（需后端）
+npm run verify:approval        # 6 项管理员批复端到端验收（真实浏览器，会留 1 份演示申请）
 ```
 
 ## 前端工程 · 区域登记工作台（2026-11-09 完成）

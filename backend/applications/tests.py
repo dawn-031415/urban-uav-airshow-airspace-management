@@ -47,6 +47,17 @@ class ApplicationAPITests(APITestCase):
             real_name="审核员", role=User.Role.REVIEWER,
             user_type=User.UserType.ORGANIZATION,
             org_name="演示空域管理机构", phone="13900000008")
+        cls.admin = User.objects.create_user(
+            username="api_admin", password="adm123456",
+            real_name="管理员", role=User.Role.ADMIN,
+            user_type=User.UserType.ORGANIZATION,
+            org_name="演示空域管理机构", phone="13900000007",
+            is_staff=True, is_superuser=True)
+        # createsuperuser 建的账号默认 role=applicant，仍应拥有内部人员权限
+        cls.superuser_default_role = User.objects.create_user(
+            username="api_superuser", password="sup123456",
+            real_name="超级用户", user_type=User.UserType.PERSONAL,
+            phone="13900000006", is_staff=True, is_superuser=True)
 
         AirspaceZone.objects.create(
             code="API-ZONE-A", name="测试可申请区",
@@ -289,6 +300,42 @@ class ApplicationAPITests(APITestCase):
         self.assertEqual(approved.data["status"], "approved")
         self.assertEqual(len(approved.data["reviews"]), 1)
         self.assertEqual(ReviewRecord.objects.filter(application_id=pk).count(), 1)
+
+    def test_admin_can_approve_application(self):
+        """管理员必须能查看待审队列并批复通过（不能只剩审核人员可操作）。"""
+        self._auth("api_applicant", "app123456")
+        pk = self._create()
+        self.client.post(f"/api/applications/{pk}/submit/", {}, format="json")
+
+        self._auth("api_admin", "adm123456")
+        me = self.client.get("/api/auth/me/", HTTP_ACCEPT="application/json")
+        self.assertTrue(me.data["is_reviewer"])
+        self.assertTrue(me.data["is_admin"])
+        queue = self.client.get("/api/applications/review-queue/",
+                                HTTP_ACCEPT="application/json")
+        self.assertEqual(queue.data["count"], 1)
+        approved = self.client.post(f"/api/applications/{pk}/approve/",
+                                    {"opinion": "管理员同意，按批复要求组织飞行。"},
+                                    format="json",
+                                    HTTP_ACCEPT="application/json")
+        self.assertEqual(approved.status_code, 200, approved.data)
+        self.assertEqual(approved.data["status"], "approved")
+        self.assertEqual(approved.data["reviews"][0]["action"], "approve")
+
+    def test_createsuperuser_with_default_role_can_review(self):
+        """用 createsuperuser 建的账号即使 role 仍是 applicant 也不应被 403 拦截。"""
+        self._auth("api_applicant", "app123456")
+        pk = self._create()
+        self.client.post(f"/api/applications/{pk}/submit/", {}, format="json")
+
+        self._auth("api_superuser", "sup123456")
+        me = self.client.get("/api/auth/me/", HTTP_ACCEPT="application/json")
+        self.assertTrue(me.data["is_reviewer"])
+        approved = self.client.post(f"/api/applications/{pk}/approve/",
+                                    {"opinion": "同意"}, format="json",
+                                    HTTP_ACCEPT="application/json")
+        self.assertEqual(approved.status_code, 200, approved.data)
+        self.assertEqual(approved.data["status"], "approved")
 
     def test_reject_then_revise(self):
         self._auth("api_applicant", "app123456")

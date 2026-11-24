@@ -15,6 +15,8 @@
     "verify:flow": "node scripts/verify-flow.mjs",
     "verify:boot": "node scripts/verify-boot.mjs",
     "verify:console": "node scripts/verify-console.mjs",
+    "verify:portals": "node scripts/verify-portals.mjs",
+    "verify:approval": "node scripts/verify-approval.mjs",
     "capture:flow": "node scripts/capture-flow.mjs"
   },
   "devDependencies": {

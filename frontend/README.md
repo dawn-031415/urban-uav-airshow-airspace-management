@@ -1,9 +1,20 @@
-# 前端工程 · 运行概览 / 区域登记 / 申请审核 / 指挥中心
+# 前端工程 · 内部工作台 + 申请者服务门户（双入口）
+
+前端提供**两套完全独立的界面**，共用同一套 API 客户端与角色判定：
+
+| 入口 | 地址 | 面向角色 | 视图 |
+|---|---|---|---|
+| 内部工作台 | `/`（`index.html`） | 审核人员 / 管理员 | 运行概览、区域登记、审批中心、指挥中心 |
+| 申请者服务门户 | `/applicant.html` | 个人 / 单位申请者 | 我的申请、新建申请、合规预检 |
+
+登录时按 `/api/auth/me/` 的 `is_reviewer` / `is_admin` 自动分流：申请者进入内部工作台会被
+送回服务门户，内部人员进入服务门户会被送回工作台。申请者门户**不含**审批队列、批复按钮、
+规则配置与指挥大屏；审批中心保留批复通过 / 附条件批复 / 退回补充 / 驳回四种决定。
 
 把原先的单文件原型 `legacy/airspace-register.html` 迁入 Vite 工程，并真正对接后端：
 **JWT 登录 → 读取服务端图层 → 绘制 / 编辑 → 提交 `/api/zones/` 或 `/api/no-fly-zones/` → 回读刷新 → 删除**。
-顶栏共四个视图：运行概览（登录后默认）、区域登记、申请审核流程、指挥中心。
-申请审核流程覆盖 **草稿 → 合规预检 → 提交受理 → 批复通过 / 附条件批复 / 退回补充 / 驳回 → 结果归档**。
+内部工作台顶栏共四个视图：运行概览（登录后默认）、区域登记、审批中心、指挥中心。
+审批流程覆盖 **草稿 → 合规预检 → 提交受理 → 批复通过 / 附条件批复 / 退回补充 / 驳回 → 结果归档**。
 
 技术栈：Vite 7 + 原生 ES Modules（无前端框架依赖），Node 22 内置 `node:test` 做单测，
 `jsdom` 仅用于 UI 层自动化验证。
@@ -13,8 +24,9 @@
 ```bash
 cd frontend
 npm install                 # 国内环境如拉不动可用 --registry=https://registry.npmmirror.com
-npm run dev                 # http://127.0.0.1:5173/
-# 或者：npm start           # 等价于 vite --open，启动后自动打开浏览器
+npm run dev                 # 内部工作台 http://127.0.0.1:5173/
+                            # 申请者门户 http://127.0.0.1:5173/applicant.html
+# 或者：npm start           # 等价于 vite --open，启动后自动打开内部工作台
 # Windows：双击项目根目录的 start-frontend.bat 也可以
 ```
 
@@ -22,7 +34,7 @@ npm run dev                 # http://127.0.0.1:5173/
 `/api` 代理到 `http://localhost:8000`，因此开发期无需处理 CORS。后端不在 8000 端口时
 设置 `VITE_PROXY_TARGET`。
 
-> **必须经 Vite 服务访问，不要双击 `index.html`。** `index.html` 用
+> **必须经 Vite 服务访问，不要双击 `index.html` 或 `applicant.html`。** `index.html` 用
 > `<script type="module" src="/src/main.js">` 作为入口，CSS 由模块导入，`/api` 依赖 Vite 代理；
 > `file://` 下模块脚本会被浏览器拦截，表现为「样式全丢、登录按钮点了没反应」。
 > 现在页面内置了不依赖 Vite 的启动兜底：会盖住残页、给出启动命令，并**每 2 秒自动探测**
@@ -35,13 +47,15 @@ npm run dev                 # http://127.0.0.1:5173/
 | `npm start` | 同上，启动后自动打开浏览器 |
 | `npm run build` | 产出 `dist/` |
 | `npm run preview` | 预览构建产物（4173） |
-| `npm test` | 33 项纯函数单测（坐标 / 几何 / 载荷 / HTTP 客户端 / 申请单） |
+| `npm test` | 37 项纯函数单测（坐标 / 几何 / 载荷 / HTTP 客户端 / 申请单 / 双门户路由） |
 | `npm run verify:closure` | 32 项真实 HTTP 闭环（需后端运行） |
 | `npm run verify:ui` | 18 项 jsdom UI 交互闭环（需后端运行） |
 | `npm run verify:flow` | 20 项申请主流程 UI 闭环（内存后端，不写库） |
 | `npm run verify:boot` | 8 项启动方式浏览器回归（file:// 兜底、自动跳转、登录后启动，不写库） |
-| `npm run verify:console` | 12 项四视图浏览器回归（需后端；概览 / 预审 / 大屏 / 视图互斥 / 地图恢复），并实拍 4 张预览图到 `output/界面预览/` |
-| `npm run capture:flow` | Edge headless 实拍界面预览（需 dev server + 后端） |
+| `npm run verify:console` | 18 项四视图 + 双门户浏览器回归（需后端；概览 / 预审 / 大屏 / 角色守卫 / 申请者门户），并实拍预览图到 `output/界面预览/` |
+| `npm run verify:portals` | 10 项双门户结构与管理员权限验收（jsdom + 真实后端只读探测） |
+| `npm run verify:approval` | 6 项管理员批复端到端验收（真实浏览器点击「批复通过」，需后端，会留 1 份已批复演示申请） |
+| `npm run capture:flow` | Edge headless 实拍内部审批流程预览（需 dev server + 后端） |
 
 `verify:closure` / `verify:ui` 只删除自己本次创建的记录，可重复运行；
 `verify:flow` 使用内存后端、不写库；`verify:console` 只做登录与纯读预审，不写业务数据；

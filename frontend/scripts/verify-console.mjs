@@ -151,7 +151,7 @@ try {
   await sleep(500);
 
   /* ---------- 登录（演示账号 chip，脚本内不含凭据） ---------- */
-  assert.ok(await clickJs('.demo-chip[data-user="applicant01"]'), '演示账号 chip 可点击');
+  assert.ok(await clickJs('.demo-chip[data-user="reviewer01"]'), '内部演示账号 chip 可点击');
   await sleep(120);
   assert.ok(await clickJs('#btnLogin'), '登录按钮可点击');
   await until('!document.getElementById("workbenchView").hidden '
@@ -174,6 +174,8 @@ try {
     visiblePanels: ['consolePanel', 'areaPanel', 'flowPanel', 'commandPanel']
       .filter(id => !document.getElementById(id).hidden),
     status: document.getElementById('statusBar').textContent,
+    internalChips: [...document.querySelectorAll('.demo-chip')].map(c => c.dataset.user),
+    pendingBadge: !document.getElementById('pendingReviewBadge').hidden,
   }))()`);
   console.log('  概览:', JSON.stringify({
     active: overview.active, kpis: overview.kpis, status: overview.status,
@@ -192,11 +194,15 @@ try {
     assert.match(overview.materials, /M01/);
     assert.match(overview.materials, /M09/);
   });
-  check('规则配置按 DEFAULT_CONFIG 渲染，申请者只读', () => {
+  check('规则配置按 DEFAULT_CONFIG 渲染，内部人员可操作', () => {
     for (const key of ['maxFormationCount', 'legalCutoffHour', 'timeSlotMinutes']) {
       assert.ok(overview.configKeys.includes(key), `缺少配置项 ${key}`);
     }
-    assert.equal(overview.configReadonly, true);
+    assert.equal(overview.configReadonly, false);
+  });
+  check('内部工作台只保留审核 / 管理员演示账号，并显示审批待办入口', () => {
+    assert.deepEqual(overview.internalChips.sort(), ['admin01', 'reviewer01']);
+    assert.equal(overview.pendingBadge, true);
   });
   check('四个视图互斥：运行概览显示时其他面板全部隐藏', () => {
     assert.deepEqual(overview.visiblePanels, ['consolePanel']);
@@ -300,6 +306,81 @@ try {
     }
   });
   await shot('18_区域登记_切换回归.png');
+
+  /* ---------- 申请者服务门户：独立前端 + 角色守卫 ---------- */
+  assert.ok(await clickJs('#btnLogout'), '退出内部工作台按钮可点击');
+  await until('!document.getElementById("loginView").hidden', '内部工作台已退出到登录页');
+  await cmd('Page.navigate', { url: `${DEV_URL}applicant.html` });
+  await until('window.__APPLICANT_BOOTED__ === true '
+    + '&& !document.getElementById("apLoginView").hidden', '申请者门户入口启动');
+  const portalLogin = await evalJs(`(() => ({
+    chips: [...document.querySelectorAll('.ap-demo-chip')].map(c => c.dataset.user),
+    reviewControls: document.querySelectorAll('#btnApprove, #btnReject, #reviewCard').length,
+    title: document.title,
+  }))()`);
+  check('申请者门户是独立页面：无审批控件、独立演示账号', () => {
+    assert.deepEqual(portalLogin.chips.sort(), ['applicant01', 'org01']);
+    assert.equal(portalLogin.reviewControls, 0);
+    assert.match(portalLogin.title, /申请者服务门户/);
+  });
+  await shot('19_申请者门户_登录.png');
+
+  assert.ok(await clickJs('.ap-demo-chip[data-user="applicant01"]'), '申请者演示账号可点击');
+  assert.ok(await clickJs('#apBtnLogin'), '申请者门户登录按钮可点击');
+  await until('!document.getElementById("apWorkspace").hidden '
+    + '&& document.querySelectorAll("#apKpis .ap-kpi").length === 4',
+  '申请者门户我的申请加载完成', 20000);
+  const portal = await evalJs(`(() => ({
+    nav: [...document.querySelectorAll('.ap-nav-tab')].map(b => b.textContent.trim()),
+    visible: ['apMinePanel', 'apNewPanel', 'apPrecheckPanel']
+      .filter(id => !document.getElementById(id).hidden),
+    kpis: [...document.querySelectorAll('#apKpis .ap-kpi')].map(k => k.querySelector('span').textContent),
+    cards: document.querySelectorAll('#apAppList .ap-app-card').length,
+    reviewControls: document.querySelectorAll('[id="btnApprove"], [id="btnReject"], [id="reviewCard"]').length,
+    overflow: document.documentElement.scrollWidth - window.innerWidth,
+  }))()`);
+  console.log('  申请者门户:', JSON.stringify(portal));
+  check('申请者门户只显示申请相关视图与 KPI', () => {
+    assert.deepEqual(portal.nav, ['我的申请', '新建申请', '合规预检']);
+    assert.deepEqual(portal.visible, ['apMinePanel']);
+    assert.deepEqual(portal.kpis, ['全部申请', '待审核', '已批复', '需我处理']);
+    assert.ok(portal.cards > 0, '申请者应能看到自己的申请');
+  });
+  check('申请者门户不出现审核 / 驳回 / 队列等内部控件', () => {
+    assert.equal(portal.reviewControls, 0);
+    assert.ok(portal.overflow <= 1, `横向溢出 ${portal.overflow}px`);
+  });
+  await evalJs('window.scrollTo(0, 0); true');
+  await sleep(250);
+  await shot('20_申请者门户_我的申请.png');
+
+  assert.ok(await clickJs('.ap-nav-tab[data-view="new"]'), '新建申请导航可点击');
+  await until('!document.getElementById("apNewPanel").hidden', '新建申请面板显示');
+  const formState = await evalJs(`(() => ({
+    ring: document.getElementById('apRing').value.length,
+    title: !!document.getElementById('apTitle'),
+    precheck: !!document.getElementById('apBtnPrecheckForm'),
+    submit: !!document.getElementById('apBtnSubmitApp'),
+  }))()`);
+  check('新建申请表单可独立使用（区域 / 预检 / 提交入口齐备）', () => {
+    assert.ok(formState.ring > 0);
+    assert.equal(formState.title, true);
+    assert.equal(formState.precheck, true);
+    assert.equal(formState.submit, true);
+  });
+  await evalJs('window.scrollTo(0, 0); true');
+  await sleep(200);
+  await shot('21_申请者门户_新建申请.png');
+
+  // 角色守卫：申请者 token 访问内部工作台应被自动送回服务门户
+  await cmd('Page.navigate', { url: DEV_URL });
+  await until('location.pathname.endsWith("/applicant.html") '
+    + '&& !document.getElementById("apWorkspace").hidden',
+  '申请者访问内部工作台后自动跳转服务门户', 20000);
+  const guardedPath = await evalJs('location.pathname');
+  check('角色守卫：申请者无法进入内部工作台', () => {
+    assert.ok(guardedPath.endsWith('/applicant.html'), `实际停留在 ${guardedPath}`);
+  });
 
   check('全流程无未捕获 JS 异常 / console error', () => {
     assert.deepEqual(jsErrors, []);

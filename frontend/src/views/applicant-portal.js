@@ -1,0 +1,624 @@
+/**
+ * 申请者服务门户的业务视图。
+ *
+ * 与内部工作台刻意分离：这里没有审核队列、批复按钮、规则配置与指挥大屏，
+ * 只有申请者自己可做的动作（草稿 / 预检 / 提交 / 撤销 / 修改重提）。
+ * 判定逻辑仍以服务端为准，本模块只负责表单归一化、展示与动作派发。
+ */
+import {
+  STATUS, STATUS_META, defaultApplicationForm, toApplicationPayload,
+  validateApplicationForm, parseRingInput, normalizeConflicts, conflictFromError,
+  normalizePrecheck, availableActions, formatDateTime, formatRange, applicationSummary,
+} from '../api/applications.js';
+import { normalizeComplianceResult, FINDING_LABEL } from '../api/compliance.js';
+
+const $ = id => document.getElementById(id);
+const PANELS = Object.freeze({
+  mine: 'apMinePanel', new: 'apNewPanel', precheck: 'apPrecheckPanel',
+});
+
+const esc = value => String(value ?? '')
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+const num = (value, fallback = 0) => {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+};
+
+function fieldIdOf(field) {
+  const map = {
+    appTitle: 'apTitle', appStart: 'apStart', appEnd: 'apEnd',
+    appAltitude: 'apAltitude', appDroneTotal: 'apDroneTotal',
+    appRing: 'apRing', appDrones: 'apDroneModel',
+  };
+  return map[field] || '';
+}
+
+function centroid(ring) {
+  if (!Array.isArray(ring) || !ring.length) return [120.15, 30.25];
+  const sum = ring.reduce((acc, p) => [acc[0] + num(p[0]), acc[1] + num(p[1])], [0, 0]);
+  return [sum[0] / ring.length, sum[1] / ring.length];
+}
+
+function statusPill(status) {
+  const meta = STATUS_META[status] || STATUS_META.draft;
+  return `<span class="ap-status ${esc(meta.tone)}">${esc(meta.label)}</span>`;
+}
+
+export function mountApplicantPortal({ auth, applicationService, complianceService, config }) {
+  let me = null;
+  let allApps = [];
+  let editingId = null;
+  let toastTimer = null;
+
+  function setStatus(text, kind = '') {
+    const bar = $('apStatusBar');
+    if (!bar) return;
+    bar.textContent = text;
+    bar.className = `ap-status-bar ${kind}`.trim();
+  }
+
+  function notify(text) {
+    const node = $('apToast');
+    if (!node) return;
+    node.textContent = text;
+    node.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { node.hidden = true; }, 3800);
+  }
+
+  function setView(name) {
+    const view = PANELS[name] ? name : 'mine';
+    for (const [key, id] of Object.entries(PANELS)) {
+      const panel = $(id);
+      if (panel) panel.hidden = key !== view;
+    }
+    document.querySelectorAll('.ap-nav-tab').forEach(tab => {
+      const on = tab.dataset.view === view;
+      tab.classList.toggle('active', on);
+      if (on) tab.setAttribute('aria-current', 'page');
+      else tab.removeAttribute('aria-current');
+    });
+    if (view === 'new' && !editingId) resetForm();
+    setStatus({
+      mine: '我的申请：查看进度、批复意见与后续操作',
+      new: '新建申请：填写 → 预检 → 保存草稿 / 提交受理',
+      precheck: '合规预检：纯读校验，不落库、不改变申请状态',
+    }[view]);
+  }
+
+  function showLogin() {
+    // 登录表单必须在首次展示时就绑定：boot() 只调用 showLogin，
+    // 不会先走 enter()，否则点击登录不会有任何反应。
+    bindEvents();
+    $('apWorkspace').hidden = true;
+    $('apLoginView').hidden = false;
+    $('apDetail').hidden = true;
+  }
+
+  function showError(message) {
+    const box = $('apLoginError');
+    box.textContent = message || '';
+    box.hidden = !message;
+  }
+
+  function focus() { $('apLoginUsername')?.focus(); }
+
+  /* ---------------------- 表单 ---------------------- */
+
+  function fillForm(model) {
+    $('apTitle').value = model.title || '';
+    $('apPurpose').value = model.purpose || 'performance';
+    $('apDescription').value = model.description || '';
+    $('apStart').value = model.startLocal || '';
+    $('apEnd').value = model.endLocal || '';
+    $('apAltitude').value = model.maxAltitudeM ?? 100;
+    $('apDroneTotal').value = model.droneTotal ?? 8;
+    $('apAudience').value = model.expectedAudience ?? 0;
+    $('apNight').checked = Boolean(model.isNight);
+    $('apRing').value = JSON.stringify(model.ring || [], null, 1);
+    const drone = (model.drones || [])[0] || {};
+    $('apDroneModel').value = drone.model_name || '';
+    $('apDroneQty').value = drone.quantity ?? 8;
+    $('apOperator').value = drone.operator_name || '';
+    $('apLicense').value = drone.operator_license_no || '';
+  }
+
+  function resetForm() {
+    editingId = null;
+    const hint = $('apEditingHint');
+    hint.hidden = true;
+    hint.textContent = '';
+    $('apFormResult').hidden = true;
+    $('apFormResult').replaceChildren();
+    fillForm(defaultApplicationForm({ center: config.mapCenter }));
+  }
+
+  function collectForm() {
+    let ring;
+    try { ring = parseRingInput($('apRing').value); }
+    catch (err) { throw new Error(`飞行区域格式错误：${err.message}`); }
+    const form = {
+      title: $('apTitle').value.trim(),
+      purpose: $('apPurpose').value,
+      description: $('apDescription').value.trim(),
+      startLocal: $('apStart').value,
+      endLocal: $('apEnd').value,
+      maxAltitudeM: num($('apAltitude').value, 0),
+      droneTotal: num($('apDroneTotal').value, 0),
+      expectedAudience: num($('apAudience').value, 0),
+      isNight: $('apNight').checked,
+      ring,
+      drones: [{
+        model_name: $('apDroneModel').value.trim(),
+        quantity: num($('apDroneQty').value, 1),
+        operator_name: $('apOperator').value.trim(),
+        operator_license_no: $('apLicense').value.trim(),
+        operator_phone: '',
+        remark: '',
+      }],
+    };
+    const check = validateApplicationForm(form);
+    if (!check.ok) {
+      const field = $(fieldIdOf(check.field));
+      if (field) field.focus();
+      throw new Error(check.reason);
+    }
+    return form;
+  }
+
+  /** 服务端 /api/precheck/ 的参考结构载荷（组织单位必填）。 */
+  function toPrecheckPayload(form) {
+    const payload = toApplicationPayload(form);
+    const [lng, lat] = centroid(form.ring);
+    return {
+      ...payload,
+      organizer: me?.org_name || (me?.real_name ? `${me.real_name}（个人）` : '个人申请者'),
+      centerLng: lng,
+      centerLat: lat,
+      altLower: Math.max(0, Math.min(1000, num(form.maxAltitudeM, 100) - 40)),
+      formationCount: num(form.droneTotal, 8),
+      startTime: payload.start_time,
+      endTime: payload.end_time,
+    };
+  }
+
+  /* ---------------------- 报告渲染 ---------------------- */
+
+  function renderReport(container, raw, heading) {
+    const vm = normalizeComplianceResult(raw);
+    const levelClass = vm.level === 'blocking' ? 'blocking'
+      : vm.level === 'warning' ? 'warning' : '';
+    const levelText = vm.level === 'blocking' ? '存在阻断项'
+      : vm.level === 'warning' ? '存在提示项' : '通过';
+    const findings = vm.findings.length
+      ? vm.findings.map(f => `
+        <div class="ap-finding level-${esc(f.level)}">
+          <span class="ap-finding-code">${esc(f.ruleId || f.code || '—')}</span>
+          <div class="ap-finding-body">
+            <b>${esc(FINDING_LABEL[f.level] || f.level)} · ${esc(f.title || '规则判定')}</b>
+            ${f.advice ? `<p>${esc(f.advice)}</p>` : ''}
+            ${f.legalBasis ? `<p>依据：${esc(f.legalBasis)}</p>` : ''}
+          </div>
+        </div>`).join('')
+      : '<div class="ap-finding"><span class="ap-finding-code">—</span><div class="ap-finding-body"><b>未发现规则判定项</b></div></div>';
+    const tags = vm.checklist.map(m =>
+      `<span>${esc(m.code)} ${esc(m.name)}${m.uploaded ? ' ✓' : ''}</span>`).join('');
+    const score = vm.risk?.score == null ? '—' : esc(vm.risk.score);
+    container.innerHTML = `
+      <div class="ap-report">
+        <div class="ap-report-head">
+          <h3>${esc(heading || '合规预审报告')}</h3>
+          <span class="ap-report-level ${levelClass}">${esc(vm.overallLevel)} · ${esc(levelText)}</span>
+        </div>
+        <div class="ap-report-score"><b>${score}</b><span>风险评分 · ${esc(vm.risk?.levelName || vm.risk?.level || '未评级')}</span></div>
+        ${findings}
+        ${tags ? `<div class="ap-report-tags">${tags}</div>` : ''}
+        ${vm.route?.pathName ? `<p class="ap-report-note">建议审批路径：${esc(vm.route.pathName)}（${esc(vm.route.slaWorkingDays)} 个工作日）</p>` : ''}
+        <p class="ap-report-note">规则版本 ${esc(vm.ruleVersion)}${vm.checkedAt ? ` · ${esc(formatDateTime(vm.checkedAt))}` : ''} · 判定以服务端为准</p>
+      </div>`;
+    container.hidden = false;
+  }
+
+  function renderConflict(container, conflict, heading) {
+    if (!conflict) { notify('未获取到冲突明细，请查看提示信息'); return; }
+    const items = conflict.items.map(i => `
+      <div class="ap-finding level-${esc(i.level)}">
+        <span class="ap-finding-code">${esc(i.code)}</span>
+        <div class="ap-finding-body"><b>${esc(i.ruleName)} · ${esc(i.level === 'blocking' ? '阻断' : '提示')}</b>
+        <p>${esc(i.message)}</p></div>
+      </div>`).join('');
+    container.innerHTML = `
+      <div class="ap-report">
+        <div class="ap-report-head"><h3>${esc(heading || '提交未通过')}</h3>
+          <span class="ap-report-level blocking">BLOCK · 需修改后重试</span></div>
+        ${items}
+        <p class="ap-report-note">请调整飞行区域 / 时段 / 高度后重新提交。</p>
+      </div>`;
+    container.hidden = false;
+  }
+
+  /* ---------------------- 我的申请 ---------------------- */
+
+  function renderKpis() {
+    const count = status => allApps.filter(a => a.status === status).length;
+    const cards = [
+      { label: '全部申请', value: allApps.length, sub: '含草稿与历史申请', cls: 'slate' },
+      { label: '待审核', value: count(STATUS.SUBMITTED), sub: '已受理，等待批复', cls: 'blue' },
+      { label: '已批复', value: count(STATUS.APPROVED), sub: '可按批复组织飞行', cls: 'teal' },
+      { label: '需我处理', value: count(STATUS.REJECTED) + count(STATUS.RETURNED),
+        sub: '驳回 / 退回补充', cls: 'amber' },
+    ];
+    $('apKpis').innerHTML = cards.map(c => `
+      <div class="ap-kpi ap-kpi-${c.cls}"><span>${esc(c.label)}</span><b>${c.value}</b><small>${esc(c.sub)}</small></div>
+    `).join('');
+  }
+
+  function renderList() {
+    const filter = $('apStatusFilter').value;
+    const list = allApps.filter(a => !filter || a.status === filter);
+    $('apAppList').innerHTML = list.length ? list.map(app => {
+      const s = applicationSummary(app);
+      const actions = availableActions(app, me);
+      const buttons = [];
+      buttons.push(`<button type="button" data-action="detail" data-id="${s.id}">查看详情</button>`);
+      if (actions.canPrecheck) buttons.push(`<button type="button" data-action="precheck" data-id="${s.id}">合规预检</button>`);
+      if (actions.canSubmit) buttons.push(`<button type="button" data-action="submit" data-id="${s.id}">提交受理</button>`);
+      if (actions.canEdit) buttons.push(`<button type="button" data-action="edit" data-id="${s.id}">编辑草稿</button>`);
+      if (actions.canRevise) buttons.push(`<button type="button" data-action="revise" data-id="${s.id}">退回草稿修改</button>`);
+      if (actions.canCancel) buttons.push(`<button type="button" data-action="cancel" data-id="${s.id}">撤销申请</button>`);
+      if (actions.canDelete) buttons.push(`<button type="button" class="ap-danger" data-action="delete" data-id="${s.id}">删除草稿</button>`);
+      return `
+        <article class="ap-app-card">
+          <div class="ap-app-top">
+            <div><h4>${esc(s.title)}</h4><div class="ap-app-no">${esc(s.no)}</div></div>
+            ${statusPill(s.status)}
+          </div>
+          <div class="ap-app-meta">
+            <span>飞行时段 <b>${esc(s.window)}</b></span>
+            <span>活动类型 <b>${esc(s.purpose || '—')}</b></span>
+            <span>冲突等级 <b>${esc(s.conflictLevel)}</b></span>
+          </div>
+          <div class="ap-app-actions">${buttons.join('')}</div>
+        </article>`;
+    }).join('') : '<div class="ap-empty">暂无符合条件的申请。点击右上角「新建申请」开始办理。</div>';
+  }
+
+  async function loadMine() {
+    try {
+      const list = await applicationService.list();
+      allApps = (Array.isArray(list) ? list : []).filter(a =>
+        !a.applicant_info || !me?.id || a.applicant_info.id === me.id);
+      renderKpis();
+      renderList();
+      setStatus(`已加载 ${allApps.length} 份申请`);
+    } catch (err) {
+      setStatus(`申请列表加载失败：${err.message}`, 'error');
+      throw err;
+    }
+  }
+
+  function renderDetail(app) {
+    const s = applicationSummary(app);
+    const actions = availableActions(app, me);
+    const reviews = (app.reviews || []).map(r => `
+      <div class="ap-review-row"><b>${esc(r.action_display || r.action)}</b>
+        <span>${esc(r.opinion || '—')}</span>
+        <span>${esc(r.reviewer_name || '')} ${esc(formatDateTime(r.decided_at))}</span></div>`).join('');
+    const conditions = Array.isArray(app.conditions_json)
+      ? app.conditions_json.join('；')
+      : (typeof app.conditions_json === 'string' ? app.conditions_json : '');
+    const buttons = [];
+    if (actions.canPrecheck) buttons.push(`<button type="button" data-action="precheck" data-id="${app.id}">合规预检</button>`);
+    if (actions.canSubmit) buttons.push(`<button type="button" data-action="submit" data-id="${app.id}">提交受理</button>`);
+    if (actions.canEdit) buttons.push(`<button type="button" data-action="edit" data-id="${app.id}">编辑草稿</button>`);
+    if (actions.canRevise) buttons.push(`<button type="button" data-action="revise" data-id="${app.id}">退回草稿修改</button>`);
+    if (actions.canCancel) buttons.push(`<button type="button" data-action="cancel" data-id="${app.id}">撤销申请</button>`);
+    $('apDetailBody').innerHTML = `
+      <div class="ap-detail-grid">
+        <div><span>受理编号</span><b>${esc(s.no)}</b></div>
+        <div><span>当前状态</span><b>${esc(s.statusLabel)}</b></div>
+        <div><span>飞行时段</span><b>${esc(s.window)}</b></div>
+        <div><span>活动类型</span><b>${esc(s.purpose || '—')}</b></div>
+      </div>
+      <div class="ap-block"><h4>审批记录</h4>
+        ${reviews || '<div class="ap-review-row"><b>—</b><span>尚无审批记录</span></div>'}
+        ${conditions ? `<div class="ap-review-row"><b>批复条件</b><span>${esc(conditions)}</span></div>` : ''}
+      </div>
+      <div class="ap-block"><h4>可用操作</h4>
+        <div class="ap-app-actions">${buttons.join('') || '<span class="ap-inline-note">当前状态无需操作</span>'}</div>
+      </div>
+      <div id="apDetailReport" class="ap-result" hidden></div>`;
+    $('apDetail').hidden = false;
+    $('apDetail').scrollIntoView({ block: 'nearest' });
+  }
+
+  async function openDetail(id) {
+    try {
+      renderDetail(await applicationService.get(id));
+    } catch (err) { notify(err.message); }
+  }
+
+  async function runListAction(action, id) {
+    const box = $('apDetailReport');
+    try {
+      if (action === 'detail') return await openDetail(id);
+      if (action === 'edit') {
+        const app = await applicationService.get(id);
+        editingId = app.id;
+        fillForm({
+          title: app.title, purpose: app.purpose, description: app.description,
+          startLocal: toLocalInput(app.start_time), endLocal: toLocalInput(app.end_time),
+          maxAltitudeM: app.max_altitude_m, droneTotal: app.drone_total,
+          expectedAudience: app.expected_audience, isNight: app.is_night,
+          ring: ringOf(app.flight_area),
+          drones: app.drones || [],
+        });
+        const hint = $('apEditingHint');
+        hint.textContent = `正在编辑草稿 #${app.id}（${app.application_no || '无受理编号'}）；保存后将更新这份申请。`;
+        hint.hidden = false;
+        setView('new');
+        return;
+      }
+      if (action === 'precheck') {
+        const raw = await applicationService.precheck(id);
+        if (box) renderReport(box, raw, '申请单合规预审报告');
+        notify('合规预审完成（纯读）');
+        return;
+      }
+      if (action === 'submit') {
+        try {
+          await applicationService.submit(id);
+          notify('已提交受理，可在列表中查看审核进度');
+          await loadMine();
+          await openDetail(id);
+        } catch (err) {
+          const conflict = conflictFromError(err);
+          if (conflict && box) renderConflict(box, conflict, '提交被冲突判定阻断');
+          else throw err;
+        }
+        return;
+      }
+      if (action === 'revise') {
+        await applicationService.revise(id);
+        notify('已退回草稿，修改后可重新提交');
+        await loadMine();
+        return openDetail(id);
+      }
+      if (action === 'cancel') {
+        if (!window.confirm('确认撤销这份申请？撤销后不可恢复。')) return;
+        await applicationService.cancel(id);
+        notify('申请已撤销');
+        await loadMine();
+        return openDetail(id);
+      }
+      if (action === 'delete') {
+        if (!window.confirm('确认删除这份草稿？不可恢复。')) return;
+        await applicationService.remove(id);
+        $('apDetail').hidden = true;
+        notify('草稿已删除');
+        await loadMine();
+      }
+    } catch (err) {
+      setStatus(`操作失败：${err.message}`, 'error');
+      notify(err.message);
+    }
+  }
+
+  /* ---------------------- 表单动作 ---------------------- */
+
+  async function runPrecheck(form) {
+    const box = $('apFormResult');
+    try {
+      setStatus('正在运行合规预审…');
+      const raw = await complianceService.precheck(toPrecheckPayload(form));
+      renderReport(box, raw, '申报前合规预审报告');
+      setStatus('合规预审完成，未改变任何申请状态', 'success');
+      notify('合规预审完成（纯读，未落库）');
+    } catch (err) {
+      setStatus(`合规预审失败：${err.message}`, 'error');
+      notify(err.message);
+    }
+  }
+
+  async function saveDraft(form) {
+    try {
+      const app = editingId
+        ? await applicationService.update(editingId, form)
+        : await applicationService.create(form);
+      editingId = app.id;
+      const hint = $('apEditingHint');
+      hint.textContent = `草稿已保存：#${app.id}。可继续修改或提交受理。`;
+      hint.hidden = false;
+      notify(editingId ? '草稿已保存' : '草稿已创建');
+      await loadMine();
+    } catch (err) {
+      setStatus(`保存草稿失败：${err.message}`, 'error');
+      notify(err.message);
+    }
+  }
+
+  async function submitForm(form) {
+    const box = $('apFormResult');
+    try {
+      let id = editingId;
+      if (id) await applicationService.update(id, form);
+      else {
+        const app = await applicationService.create(form);
+        id = app.id;
+        editingId = id;
+      }
+      try {
+        await applicationService.submit(id);
+      } catch (err) {
+        const conflict = conflictFromError(err);
+        if (conflict) {
+          renderConflict(box, conflict, '提交被冲突判定阻断');
+          setStatus('提交被阻断：请按冲突明细修改后重试', 'error');
+          notify('存在阻断级冲突，请修改后重试');
+          await loadMine();
+          return;
+        }
+        throw err;
+      }
+      notify('申请已提交受理');
+      setStatus('申请已提交，等待内部人员审批', 'success');
+      await loadMine();
+      setView('mine');
+      await openDetail(id);
+    } catch (err) {
+      setStatus(`提交失败：${err.message}`, 'error');
+      notify(err.message);
+    }
+  }
+
+  /* ---------------------- 事件绑定 ---------------------- */
+
+  function bindEvents() {
+    if ($('apLoginView').dataset.bound) return;
+    $('apLoginView').dataset.bound = '1';
+
+    document.querySelectorAll('.ap-demo-chip').forEach(chip => {
+      chip.addEventListener('click', () => {
+        $('apLoginUsername').value = chip.dataset.user || '';
+        $('apLoginPassword').value = chip.dataset.pass || '';
+        document.querySelectorAll('.ap-demo-chip').forEach(c => c.classList.remove('active'));
+        chip.classList.add('active');
+        showError('');
+        $('apLoginPassword').focus();
+      });
+    });
+    $('apBtnTogglePwd')?.addEventListener('click', () => {
+      const pwd = $('apLoginPassword');
+      const show = pwd.type === 'password';
+      pwd.type = show ? 'text' : 'password';
+      $('apBtnTogglePwd').textContent = show ? '隐藏' : '显示';
+    });
+
+    $('apLoginForm').addEventListener('submit', async ev => {
+      ev.preventDefault();
+      const username = $('apLoginUsername').value.trim();
+      const password = $('apLoginPassword').value;
+      if (!username || !password) { showError('请输入账号与密码'); return; }
+      showError('');
+      const btn = $('apBtnLogin');
+      btn.disabled = true;
+      btn.textContent = '登录中…';
+      try {
+        await auth.login(username, password);
+        const user = await auth.me();
+        $('apLoginPassword').value = '';
+        await enter(user);
+      } catch (err) {
+        showError(err?.message || '登录失败，请检查账号密码与后端服务');
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '登录服务门户';
+      }
+    });
+
+    document.querySelectorAll('[data-view]').forEach(node => {
+      node.addEventListener('click', () => setView(node.dataset.view));
+    });
+    $('apBtnCloseDetail').addEventListener('click', () => { $('apDetail').hidden = true; });
+    $('apBtnRefreshList').addEventListener('click', () => loadMine().catch(() => {}));
+    $('apStatusFilter').addEventListener('change', renderList);
+    $('apAppList').addEventListener('click', ev => {
+      const btn = ev.target.closest('button[data-action]');
+      if (btn) runListAction(btn.dataset.action, Number(btn.dataset.id));
+    });
+    $('apDetailBody').addEventListener('click', ev => {
+      const btn = ev.target.closest('button[data-action]');
+      if (btn) runListAction(btn.dataset.action, Number(btn.dataset.id));
+    });
+
+    $('apBtnPrecheckForm').addEventListener('click', () => {
+      try { runPrecheck(collectForm()); }
+      catch (err) { setStatus(err.message, 'error'); notify(err.message); }
+    });
+    $('apBtnSaveDraft').addEventListener('click', () => {
+      try { saveDraft(collectForm()); }
+      catch (err) { setStatus(err.message, 'error'); notify(err.message); }
+    });
+    $('apBtnSubmitApp').addEventListener('click', () => {
+      try { submitForm(collectForm()); }
+      catch (err) { setStatus(err.message, 'error'); notify(err.message); }
+    });
+
+    $('apPcForm').addEventListener('submit', async ev => {
+      ev.preventDefault();
+      const body = {
+        activityName: $('apPcName').value.trim(),
+        organizer: $('apPcOrganizer').value.trim(),
+        activityType: $('apPcType').value,
+        centerLng: num($('apPcLng').value), centerLat: num($('apPcLat').value),
+        takeoffLng: num($('apPcLng').value), takeoffLat: num($('apPcLat').value),
+        altLower: 60,
+        altUpper: num($('apPcAlt').value, 100),
+        formationCount: num($('apPcDrones').value, 100),
+        expectedAudience: num($('apPcAudience').value, 0),
+        isNight: $('apPcNight').checked,
+        startTime: new Date($('apPcStart').value).toISOString(),
+        endTime: new Date($('apPcEnd').value).toISOString(),
+        maxTakeoffWeightKg: 15, maxSpeedMs: 15,
+      };
+      const btn = $('apBtnPrecheck');
+      btn.disabled = true;
+      try {
+        setStatus('正在运行合规预审…');
+        const raw = await complianceService.precheck(body);
+        renderReport($('apPrecheckResult'), raw, '独立合规预审报告');
+        setStatus('合规预审完成，未改变任何申请状态', 'success');
+      } catch (err) {
+        setStatus(`合规预审失败：${err.message}`, 'error');
+        notify(err.message);
+      } finally { btn.disabled = false; }
+    });
+  }
+
+  function toLocalInput(value) {
+    if (!value) return '';
+    const d = new Date(value);
+    if (Number.isNaN(d.getTime())) return '';
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function ringOf(geometry) {
+    try {
+      const coords = geometry?.coordinates;
+      const ring = Array.isArray(coords) ? coords[0]?.[0] || coords[0] : null;
+      return Array.isArray(ring) ? ring.map(p => [Number(p[0]), Number(p[1])]) : [];
+    } catch { return []; }
+  }
+
+  async function enter(user) {
+    me = user;
+    $('apUserBadge').textContent = `${me.real_name || me.username} · ${me.org_name || '个人申请者'}`;
+    $('apWelcomeName').textContent = me.real_name || me.username;
+    $('apLoginView').hidden = true;
+    $('apWorkspace').hidden = false;
+    if (!$('apRing').value) resetForm();
+    const now = new Date();
+    const future = new Date(now.getTime() + 24 * 20 * 3600 * 1000);
+    $('apPcStart').value = toLocalInput(future);
+    $('apPcEnd').value = toLocalInput(new Date(future.getTime() + 30 * 60 * 1000));
+    bindEvents();
+    setView('mine');
+    await loadMine();
+  }
+
+  return {
+    enter, showLogin, showError, focus, setView,
+    onLogout() {
+      auth.logout();
+      me = null;
+      allApps = [];
+      editingId = null;
+      $('apDetail').hidden = true;
+      showLogin();
+      setStatus('已退出登录');
+      focus();
+    },
+  };
+}

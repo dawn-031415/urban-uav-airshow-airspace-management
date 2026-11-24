@@ -20,6 +20,7 @@ import { mountFlow } from './views/flow.js';
 import { mountConsole } from './views/console.js';
 import { mountCommand } from './views/command.js';
 import { $, setStatus } from './ui.js';
+import { PORTAL, guardPortal, isInternalUser } from './roles.js';
 
 // 入口脚本成功执行：关闭 index.html 里的「启动方式」兜底提示（若有）。
 // 若任一 import 失败，本行不会执行，兜底看门狗会给出正确的打开方式。
@@ -69,6 +70,42 @@ function setView(name) {
   }
 }
 
+/** 角色守卫：申请者不得进入内部工作台，自动回到申请者服务门户。 */
+function redirectIfWrongPortal(me) {
+  const target = guardPortal(me, PORTAL.INTERNAL);
+  if (!target) return false;
+  window.location.assign(target);
+  return true;
+}
+
+function clearReviewInbox() {
+  const badge = $('pendingReviewBadge');
+  const banner = $('cReviewBanner');
+  if (badge) badge.hidden = true;
+  if (banner) banner.hidden = true;
+}
+
+/** 待审批入口只对内部人员显示，数量来自真实审核队列。 */
+async function refreshReviewInbox(me) {
+  if (!isInternalUser(me)) { clearReviewInbox(); return; }
+  try {
+    const { count } = await applicationService.reviewQueue();
+    const badge = $('pendingReviewBadge');
+    if (badge) {
+      badge.textContent = `待审批 ${count}`;
+      badge.hidden = false;
+    }
+    const banner = $('cReviewBanner');
+    const counter = banner?.querySelector('.review-banner-count');
+    if (banner && counter) {
+      counter.textContent = String(count);
+      banner.hidden = false;
+    }
+  } catch {
+    clearReviewInbox();
+  }
+}
+
 function showLogin() {
   $('workbenchView').hidden = true;
   $('loginView').hidden = false;
@@ -84,6 +121,7 @@ const workbench = mountWorkbench({
     consoleView.leave();
     commandView.leave();
     setView('console');
+    clearReviewInbox();
     showLogin();
     login.focus();
     setStatus('已退出登录');
@@ -101,6 +139,7 @@ const commandView = mountCommand({ client });
 const login = mountLogin({
   auth,
   onSuccess: async me => {
+    if (redirectIfWrongPortal(me)) return;
     try {
       await workbench.enter(me);
       // 附加视图加载失败不应把已登录的用户踢回登录页
@@ -111,6 +150,7 @@ const login = mountLogin({
         catch (err) { setStatus(`${label}数据加载失败：${err.message}`, 'error'); }
       }
       setView('console');
+      await refreshReviewInbox(me);
     } catch (err) {
       workbench.leave();
       flow.leave();
@@ -125,11 +165,13 @@ const login = mountLogin({
 document.querySelectorAll('.nav-tab').forEach(tab => {
   tab.addEventListener('click', () => setView(tab.dataset.view));
 });
+$('cBtnGoReview')?.addEventListener('click', () => setView('flow'));
 
 async function boot() {
   if (auth.isLoggedIn()) {
     try {
       const me = await auth.me();
+      if (redirectIfWrongPortal(me)) return;
       await workbench.enter(me);
       for (const [label, view] of [
         ['申请流程', flow], ['运行概览', consoleView], ['指挥中心', commandView],
@@ -138,6 +180,7 @@ async function boot() {
         catch (err) { setStatus(`${label}数据加载失败：${err.message}`, 'error'); }
       }
       setView('console');
+      await refreshReviewInbox(me);
       return;
     } catch (err) {
       auth.logout();

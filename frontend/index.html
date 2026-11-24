@@ -4,8 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0B1F36">
-  <meta name="description" content="城市无人机飞行表演空域管理系统 · 空域与禁飞区区域登记">
-  <title>空域区域登记 · 城市无人机飞行表演空域管理系统</title>
+  <meta name="description" content="城市无人机飞行表演空域管理系统 · 内部工作台（审批 / 空域登记 / 运行态势）">
+  <title>内部工作台 · 城市无人机飞行表演空域管理系统</title>
 
   <!--
     启动兜底样式：完全独立于 styles.css / ES Module。
@@ -121,9 +121,9 @@
         </div>
 
         <div class="hero-copy">
-          <span class="eyebrow"><i></i> 空域管理数字化底座</span>
-          <h1>让每一场编队表演<br><em>都有序可依</em></h1>
-          <p>空域分区、禁飞区划定与飞行申请审核，<br>在同一套坐标基准下完成全流程闭环。</p>
+          <span class="eyebrow"><i></i> 内部工作台 · INTERNAL OPS</span>
+          <h1>审批、空域与态势<br><em>一屏掌控</em></h1>
+          <p>飞行申请批复、空域与禁飞区划定、运行态势研判，<br>仅面向审核人员与管理员开放。</p>
         </div>
 
         <ul class="hero-feats">
@@ -140,9 +140,9 @@
     <div class="login-side">
       <div class="login-card">
         <div class="login-card-head">
-          <span class="login-kicker">WELCOME BACK</span>
-          <h2>登录工作台</h2>
-          <p>请使用已授权的账号进入区域登记工作台</p>
+          <span class="login-kicker">INTERNAL ACCESS ONLY</span>
+          <h2>内部工作台登录</h2>
+          <p>仅限审核人员 / 管理员；申请者请前往服务门户提交申请</p>
         </div>
 
         <form id="loginForm" class="login-form" autocomplete="on">
@@ -173,22 +173,20 @@
           <div class="demo-head"><b>演示账号</b><span>点击一键填入</span></div>
           <div class="demo-list">
             <button type="button" class="demo-chip" data-user="reviewer01" data-pass="rev123456">
-              <span class="chip-role">审核人员</span><code>reviewer01</code><span class="chip-perm">可写</span>
+              <span class="chip-role">审核人员</span><code>reviewer01</code><span class="chip-perm">可审批</span>
             </button>
             <button type="button" class="demo-chip" data-user="admin01" data-pass="adm123456">
-              <span class="chip-role">管理员</span><code>admin01</code><span class="chip-perm">可写</span>
-            </button>
-            <button type="button" class="demo-chip" data-user="applicant01" data-pass="app123456">
-              <span class="chip-role">申请者</span><code>applicant01</code><span class="chip-perm ro">只读</span>
+              <span class="chip-role">管理员</span><code>admin01</code><span class="chip-perm">可审批</span>
             </button>
           </div>
+          <a class="portal-switch" href="./applicant.html">我是申请者？前往服务门户 →</a>
         </div>
 
         <details class="login-tip">
-          <summary>写入权限说明与合规提示 <span class="tip-arrow" aria-hidden="true">⌄</span></summary>
+          <summary>权限说明与合规提示 <span class="tip-arrow" aria-hidden="true">⌄</span></summary>
           <div class="tip-body">
-            <b>写入权限：</b><code>/api/zones/</code> 与 <code>/api/no-fly-zones/</code>
-            的写操作仅审核人员 / 管理员可用；申请者账号可登录查看图层，但提交会返回 403。<br>
+            <b>角色隔离：</b>本页仅接受内部账号。审核人员 / 管理员可在「审批中心」查看待审队列并批复通过、
+            附条件批复、退回补充或驳回；申请者账号在此登录会自动跳转申请者服务门户。<br>
             底图服务商仅限合规白名单，未配置 Key 时自动降级为无底图坐标画板（仅经纬度网格，不是地图产品）。
             演示坐标一律为虚构值，禁止录入真实敏感坐标。
           </div>
@@ -208,18 +206,19 @@
         <svg viewBox="0 0 32 32" fill="none"><path d="M16 3 L28 10 V22 L16 29 L4 22 V10 Z" stroke="currentColor" stroke-width="1.6"/><path d="M16 9 L22.5 12.8 V20.2 L16 24 L9.5 20.2 V12.8 Z" fill="currentColor" opacity=".9"/><circle cx="16" cy="16.5" r="2.2" fill="#0B1F36"/></svg>
       </span>
       <div class="topbar-name">
-        <b>空域区域登记工作台</b>
-        <span>城市无人机飞行表演空域管理系统</span>
+        <b>空域管理内部工作台</b>
+        <span>城市无人机飞行表演空域管理系统 · 内部专用</span>
       </div>
       <span class="topbar-sub">WGS84 · EPSG:4326</span>
     </div>
     <nav class="main-nav" aria-label="主导航">
       <button type="button" id="navConsole" class="nav-tab active" data-view="console" aria-current="page">运行概览</button>
       <button type="button" id="navAreas" class="nav-tab" data-view="areas">区域登记</button>
-      <button type="button" id="navFlow" class="nav-tab" data-view="flow">申请审核流程</button>
+      <button type="button" id="navFlow" class="nav-tab" data-view="flow">审批中心</button>
       <button type="button" id="navCommand" class="nav-tab" data-view="command">指挥中心</button>
     </nav>
     <div class="topbar-right">
+      <span id="pendingReviewBadge" class="pending-badge" hidden></span>
       <span id="mapModeBadge" class="badge"></span>
       <span id="userBadge" class="user-badge"></span>
       <button id="btnLogout" class="ghost" data-ico="logout">退出登录</button>
@@ -240,6 +239,15 @@
           <span id="cGenerated" class="console-clock"></span>
           <button type="button" id="cBtnRefresh" class="ghost">刷新数据</button>
         </div>
+      </div>
+
+      <div id="cReviewBanner" class="review-banner" hidden>
+        <div class="review-banner-icon" aria-hidden="true">✓</div>
+        <div class="review-banner-copy">
+          <b>审批待办</b>
+          <span>当前有 <strong class="review-banner-count">0</strong> 份申请等待批复，请及时进入审批中心处理。</span>
+        </div>
+        <button type="button" id="cBtnGoReview" class="primary">进入审批中心 →</button>
       </div>
 
       <div id="cKpiGrid" class="kpi-grid"></div>

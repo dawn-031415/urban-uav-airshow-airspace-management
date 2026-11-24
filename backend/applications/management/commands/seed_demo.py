@@ -177,12 +177,15 @@ class Command(BaseCommand):
             data = dict(spec)
             username = data.pop("username")
             password = data.pop("password")
-            user, created = User.objects.get_or_create(
+            # 用 update_or_create 纠正历史账号：此前用 createsuperuser 建的
+            # admin01 可能停留在默认 role=applicant，导致审批被判为申请者。
+            data.setdefault("is_staff", False)
+            data.setdefault("is_superuser", False)
+            user, created = User.objects.update_or_create(
                 username=username, defaults=data)
-            if created:
-                user.set_password(password)
-                user.save(update_fields=["password"])
-            self._report("账号", user, created)
+            user.set_password(password)
+            user.save(update_fields=["password"])
+            self.stdout.write(f"[{'新建' if created else '已校正'}] 账号：{user}")
 
         self.stdout.write(self.style.SUCCESS("\n种子数据导入完成。测试账号："))
         for spec in ACCOUNTS:

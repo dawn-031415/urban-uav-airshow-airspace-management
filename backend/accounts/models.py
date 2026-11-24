@@ -40,8 +40,18 @@ class User(AbstractUser):
 
     @property
     def is_reviewer(self) -> bool:
-        return self.role in (self.Role.REVIEWER, self.Role.ADMIN)
+        """内部人员判定。
+
+        `role` 是业务角色，Django 的 `is_staff` / `is_superuser` 是平台权限。
+        两者必须等价：用 `createsuperuser` 建立的管理员默认 role=applicant，
+        若只看 role 会被误判为申请者，审批接口返回 403、审核队列为空。
+        """
+        return (
+            self.role in (self.Role.REVIEWER, self.Role.ADMIN)
+            or bool(self.is_staff)
+            or bool(self.is_superuser)
+        )
 
     @property
     def is_admin(self) -> bool:
-        return self.role == self.Role.ADMIN
+        return self.role == self.Role.ADMIN or bool(self.is_superuser)

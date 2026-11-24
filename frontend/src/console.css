@@ -354,3 +354,40 @@
   .command-left-panel { left: 12px; right: 12px; width: auto; }
   .command-deck { min-height: 680px; }
 }
+
+/* ---------------- 内部工作台：角色隔离与审批待办 ---------------- */
+.portal-switch {
+  display: inline-block; margin-top: 14px; color: #1D6FE8; font-size: 12px;
+  text-decoration: none; border-bottom: 1px dashed rgba(29, 111, 232, .45);
+  padding-bottom: 2px;
+}
+.portal-switch:hover { color: #0E4FAE; border-bottom-style: solid; }
+.pending-badge {
+  display: inline-flex; align-items: center; gap: 5px; padding: 5px 11px;
+  border-radius: 999px; font-size: 12px; font-weight: 700; color: #8A4B09;
+  background: #FFF3D8; border: 1px solid #F0D69C;
+}
+.pending-badge[hidden], .review-banner[hidden] { display: none !important; }
+.review-banner {
+  display: flex; align-items: center; gap: 16px; margin: 0 0 18px;
+  padding: 16px 20px; border-radius: 12px;
+  background: linear-gradient(100deg, #FFF8E7, #FFFDF8);
+  border: 1px solid #F0DDAE; box-shadow: 0 3px 14px rgba(160, 120, 30, .08);
+}
+.review-banner-icon {
+  flex: 0 0 38px; height: 38px; display: grid; place-items: center;
+  border-radius: 10px; background: #E9A33B; color: #FFF; font-size: 20px; font-weight: 700;
+}
+.review-banner-copy { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.review-banner-copy b { color: #6C4309; font-size: 14px; }
+.review-banner-copy span { color: #8A6A32; font-size: 12.5px; }
+.review-banner-copy strong { color: #C47613; font-size: 15px; }
+.review-banner .primary {
+  flex: 0 0 auto; padding: 9px 15px; border: 0; border-radius: 8px;
+  background: #B76A0D; color: #FFF; font-weight: 700; cursor: pointer;
+}
+.review-banner .primary:hover { background: #985906; }
+@media (max-width: 720px) {
+  .review-banner { flex-wrap: wrap; }
+  .review-banner .primary { width: 100%; }
+}

@@ -196,16 +196,16 @@ try {
     assert.equal(b.guideHidden, true);
     assert.equal(b.booted, true);
   });
-  check('登录页样式与演示账号正常渲染', () => {
+  check('内部工作台登录页样式与内部演示账号正常渲染', () => {
     assert.notEqual(b.loginVisible, 'none');
-    assert.equal(b.chips, 3);
+    assert.equal(b.chips, 2);
   });
   await shot('14_登录页_修复后.png');
 
   let backendUp = false;
   try { await fetch('http://127.0.0.1:8000/api/'); backendUp = true; } catch { /* 后端未启动 */ }
   if (backendUp) {
-    assert.ok(await click('.demo-chip[data-user="applicant01"]'), '演示账号 chip 可点击');
+    assert.ok(await click('.demo-chip[data-user="reviewer01"]'), '内部演示账号 chip 可点击');
     await sleep(120);
     assert.ok(await click('#btnLogin'), '登录按钮可点击');
     await until('!document.getElementById("workbenchView").hidden', '登录后进入工作台', 15000);

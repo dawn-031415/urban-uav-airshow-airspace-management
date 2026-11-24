@@ -140,9 +140,9 @@ const clickApp = keyword => evalJs(`(() => {
 try {
   console.log('界面预览目标:', BASE);
 
-  /* ---------- 申请端 ---------- */
+  /* ---------- 内部审批工作台（申请者请访问 applicant.html） ---------- */
   await goto(BASE);
-  await loginAs('applicant01');
+  await loginAs('reviewer01');
   await shot('07_主流程_申请端总览.png');
 
   // 已有演示数据时只做只读展示，避免每次截图都往开发库里多写一条申请
