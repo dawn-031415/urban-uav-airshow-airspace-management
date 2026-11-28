@@ -194,6 +194,9 @@ class MaterialFileViewSet(viewsets.ModelViewSet):
         limit_mb = services.runtime_config().get("materialLimitMb", 20)
         if uploaded.size > limit_mb * 1024 * 1024:
             raise ValidationError({"file": f"文件超过 {limit_mb}MB 限制"})
+        type_error = services.validate_upload(uploaded)
+        if type_error:
+            raise ValidationError({"file": type_error})
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         obj = serializer.save()

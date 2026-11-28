@@ -558,6 +558,15 @@ class ReviewDecisionAndAttachmentTests(APITestCase):
         self.assertIn("file", oversize.data)
         self.assertEqual(Attachment.objects.filter(application_id=pk).count(), 0)
 
+        # B2-09：非白名单 MIME + 扩展名返回 400。
+        bad_type = self.client.post(url, {
+            "file": SimpleUploadedFile("evil.exe", b"MZ",
+                                       content_type="application/x-msdownload"),
+            "category": "plan"}, format="multipart")
+        self.assertEqual(bad_type.status_code, 400)
+        self.assertIn("file", bad_type.data)
+        self.assertEqual(Attachment.objects.filter(application_id=pk).count(), 0)
+
     def test_attachment_upload_rejected_after_submit(self):
         pk = self._submitted_application()
         resp = self.client.post(

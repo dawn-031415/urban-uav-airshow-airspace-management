@@ -204,8 +204,42 @@ SIMPLE_JWT = {
 
 # CORS（前端 Vite 开发服务器）
 
-CORS_ALLOWED_ORIGINS = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-]
+if DEBUG:
+    # 开发环境：Vite 本地联调白名单，保持现状。
+    CORS_ALLOWED_ORIGINS = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ]
+    CSRF_TRUSTED_ORIGINS = []
+else:
+    # 生产化安全收尾（B2-09）：CORS / CSRF 只认环境变量白名单，禁止通配符。
+    _cors = os.environ.get("CORS_ALLOWED_ORIGINS", "")
+    CORS_ALLOWED_ORIGINS = [o.strip() for o in _cors.split(",") if o.strip()]
+    if "*" in CORS_ALLOWED_ORIGINS:
+        raise RuntimeError("生产环境 CORS_ALLOWED_ORIGINS 禁止使用通配符 *")
+    # CSRF 可信来源同源收紧；缺省跟随 CORS 白名单。
+    _csrf = os.environ.get("CSRF_TRUSTED_ORIGINS", _cors)
+    CSRF_TRUSTED_ORIGINS = [o.strip() for o in _csrf.split(",") if o.strip()]
 CORS_ALLOW_CREDENTIALS = True
+
+# 上传白名单（B2-09）：MIME 与扩展名双白名单；超尺寸 / 非白名单类型返回 400。
+# 默认覆盖回归使用的 text/plain 与常见材料类型；生产可按需收紧。
+_DEFAULT_UPLOAD_MIME = (
+    "text/plain,application/pdf,"
+    "application/msword,"
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document,"
+    "application/vnd.ms-excel,"
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,"
+    "image/jpeg,image/png"
+)
+UPLOAD_ALLOWED_MIME = {
+    m.strip()
+    for m in (os.environ.get("UPLOAD_ALLOWED_MIME") or _DEFAULT_UPLOAD_MIME).split(",")
+    if m.strip()
+}
+UPLOAD_ALLOWED_EXT = {
+    e.strip().lower().lstrip(".")
+    for e in (os.environ.get("UPLOAD_ALLOWED_EXT") or
+              "txt,pdf,doc,docx,xls,xlsx,jpg,jpeg,png").split(",")
+    if e.strip()
+}

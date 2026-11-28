@@ -85,6 +85,8 @@ services:
       TLS_SERVER_NAME: ${TLS_SERVER_NAME:-localhost}
       TLS_CERT_PATH: /etc/nginx/certs/fullchain.pem
       TLS_KEY_PATH: /etc/nginx/certs/privkey.pem
+      # HSTS（B2-09）：默认空=关闭；生产填入完整 add_header 指令开启。
+      TLS_HSTS_HEADER: ${TLS_HSTS_HEADER:-}
     depends_on:
       - backend
     restart: unless-stopped

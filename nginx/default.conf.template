@@ -37,8 +37,9 @@ server {
     ssl_protocols       TLSv1.2 TLSv1.3;
     ssl_session_cache   shared:SSL:10m;
 
-    # HSTS 视部署环境启用；B2-09 安全收尾时按运维策略决定是否打开。
-    # add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    # HSTS（B2-09）：由 TLS_HSTS_HEADER 环境变量控制，默认空（关闭），生产由运维注入完整指令。
+    # 值形如：add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+${TLS_HSTS_HEADER}
 
     # /api/ 反代 gunicorn；/ 托管 collectstatic 产物。
     location /api/ {

@@ -347,6 +347,9 @@ class FlightApplicationViewSet(viewsets.ModelViewSet):
             raise ValidationError({"file": "缺少上传文件"})
         if uploaded.size > settings.FILE_UPLOAD_MAX_MEMORY_SIZE:
             raise ValidationError({"file": "文件超过 10MB 限制"})
+        type_error = compliance_services.validate_upload(uploaded)
+        if type_error:
+            raise ValidationError({"file": type_error})
         category = request.data.get("category", Attachment.Category.OTHER)
         if category not in Attachment.Category.values:
             raise ValidationError({"category": "无效的附件类别"})
