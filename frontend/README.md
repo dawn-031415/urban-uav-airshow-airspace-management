@@ -47,7 +47,7 @@ npm run dev                 # 内部工作台 http://127.0.0.1:5173/
 | `npm start` | 同上，启动后自动打开浏览器 |
 | `npm run build` | 产出 `dist/` |
 | `npm run preview` | 预览构建产物（4173） |
-| `npm test` | 37 项纯函数单测（坐标 / 几何 / 载荷 / HTTP 客户端 / 申请单 / 双门户路由） |
+| `npm test` | 51 项纯函数 / 源码级单测（坐标 / 几何 / 载荷 / HTTP 客户端 / 申请单 / 双门户路由 / 四类错误提示） |
 | `npm run verify:closure` | 32 项真实 HTTP 闭环（需后端运行） |
 | `npm run verify:ui` | 18 项 jsdom UI 交互闭环（需后端运行） |
 | `npm run verify:flow` | 20 项申请主流程 UI 闭环（内存后端，不写库） |
@@ -133,14 +133,16 @@ frontend/
 │       ├── flow.js                # 申请审核主流程视图（含四种审核决定）
 │       ├── console.js             # 运行概览 + 独立合规预审报告
 │       └── command.js             # 指挥中心大屏（自绘经纬度网格，非地图产品）
-├── tests/                         # 33 项 node:test 单测
+├── tests/                         # 51 项 node:test 单测（含 T-D04 边界与 T-D07 提示断言）
 ├── scripts/
 │   ├── verify-closure.mjs         # 真实 HTTP 闭环
 │   ├── verify-ui.mjs              # jsdom UI 交互闭环
 │   ├── verify-flow.mjs            # 主流程 UI 闭环（内存后端）
 │   ├── verify-boot.mjs            # 启动方式浏览器回归
 │   ├── verify-console.mjs         # 四视图真实浏览器回归 + 实拍预览
-│   └── capture-flow.mjs           # Edge headless 界面预览
+│   ├── verify-portals.mjs         # 双门户结构与管理员权限验收
+│   ├── verify-approval.mjs        # 管理员批复端到端验收（会留 1 份申请）
+│   └── capture-flow.mjs           # Edge headless 界面预览（会留 1 份申请）
 └── legacy/airspace-register.html  # 归档的单文件原型（仅作参考，不再维护）
 ```
 
@@ -221,19 +223,21 @@ SHA-256，运行时规则配置仅审核人员 / 管理员可写，申请者看�
 （评分环 / AGL / CMP 判定 / 审批路径）、指挥中心网格与声明、无横向溢出、四视图互斥、
 区域登记地图恢复、无未捕获 JS 异常。除登录与纯读预审外不写库。
 
-## 验收结果（2026-11-09 基线 + 2026-11-11 回归）
+## 验收结果（2026-11-28 增量更新）
 
 | 项目 | 结果 |
 |---|---|
-| `npm test` | 33 / 33 |
+| `npm test` | 51 / 51（33 基线 → 37 → 47 T-D04 → 51 T-D07） |
 | `npm run verify:closure` | 32 / 32（登录、读取、新增、修改、权限 403、刷新、删除、无残留） |
-| `npm run verify:ui` | 18 / 18（jsdom 模拟绘制 → 填表 → 提交 → 真实落库 → 回读渲染 → 登出） |
+| `npm run verify:ui` | 18 / 18（jsdom 模拟绘制 → 填表 → 提交 → 真实落库 → 回读渲染 → 登出；自建自清） |
 | `npm run verify:flow` | 20 / 20（申请主流程全链路，含 409 阻断与审核意见校验） |
 | `npm run verify:boot` | 8 / 8（真实浏览器：file:// 兜底、自动跳转、登录后启动、四导航登录闭环） |
-| `npm run verify:console` | 12 / 12（四视图真实浏览器：概览 / 预审 / 大屏 / 视图互斥 / 地图恢复 / 无 JS 异常） |
-| `npm run build` | 通过，25 模块 / 94.11 KB JS / 77.25 KB CSS（2026-11-11；基线为 21 模块 / 63.97 / 50.69 KB） |
+| `npm run verify:console` | 18 / 18（四视图真实浏览器：概览 / 预审 / 大屏 / 视图互斥 / 地图恢复 / 双门户；`CONSOLE_SHOTS=0` 可关截图） |
+| `npm run verify:portals` | 10 / 10（双门户结构与管理员权限） |
+| `npm run verify:approval` | 6 / 6（管理员批复端到端，会留 1 份演示申请） |
+| `npm run build` | T-D01 基线：成功、双入口产出、31 模块；T-D09 待 G4 后统一重跑 |
 | Vite dev + 代理 | 首页 200、`main.js` 200、`flow.css` / `console.css` 200、未认证 401、登录后各 API 200 |
-| 真实浏览器 | Edge headless 实拍 1600 / 900，主流程与四视图链路实际跑通、无横向溢出；预览图 `output/界面预览/15~18_*` |
+| 真实浏览器 | Edge headless 实拍 1600 / 900，主流程与四视图链路实际跑通、无横向溢出；预览图见 `output/界面预览/` |
 
 ## 常见问题：登录按钮没反应 / 页面没有样式
 
@@ -248,6 +252,19 @@ SHA-256，运行时规则配置仅审核人员 / 管理员可写，申请者看�
 
 兜底页由 `index.html` 内的普通 `<script>` 与内联 `<style>` 实现，不加载任何外部资源；
 `src/main.js` 成功启动后会把它隐藏，因此正常访问时完全看不到。自动轮询在跳转成功后即停止。
+
+## 错误与空数据提示（T-D07）
+
+四类用户可见提示已覆盖两个门户，并由 `tests/error-hints.test.js` 锁定文案落点：
+
+| 场景 | 用户可见文案 | 落点 |
+|---|---|---|
+| 网络错误 | `无法连接后端（/api）：…。请检查后端服务是否已启动，或代理配置是否正确` | `src/api/http.js` 抛 `ApiError(status=0)`，登录页另有「请检查账号密码与后端服务」兜底 |
+| 401 刷新失败 | `登录状态已失效：…，请重新登录` | `src/main.js` / `src/applicant-main.js` 启动恢复；刷新只尝试一次且失败不覆盖原 token |
+| 409 判定明细 | `提交被阻断：请查看右侧判定依据` / `请按冲突明细修改后重试` | `conflictFromError()` 解封 `level / blocked / items[] / rule_version`，内部工作台与申请者门户均渲染冲突卡 |
+| 空数据 | `服务端暂无区域`、`暂无趋势数据`、`暂无近期飞行`、`暂无申请单`、`暂无符合条件的申请` | 区域登记、运行概览、指挥中心、审批中心、申请者门户各自的空状态节点 |
+
+回归命令：`npm test && npm run verify:flow && npm run verify:ui`（前两条不写库，`verify:ui` 自建自清）。
 
 ## 已知限制
 

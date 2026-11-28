@@ -114,7 +114,10 @@ export function createHttpClient({ baseUrl, storage, fetchImpl }) {
     try {
       res = await f(urlOf(path), { method, headers: h, body: payload });
     } catch (err) {
-      throw new ApiError(`无法连接后端（${baseUrl}）：${err.message}`, { status: 0 });
+      throw new ApiError(
+        `无法连接后端（${baseUrl}）：${err.message}。请检查后端服务是否已启动，或代理配置是否正确`,
+        { status: 0 },
+      );
     }
 
     if (res.status === 401 && auth && retry && await tryRefresh()) {
