@@ -1,0 +1,220 @@
+# 接口契约（内部执行 · V1.0）
+
+> T-A02 骨架 → T-A04 部分评审 → T-A04 收尾定稿。输入：`backend/airshow/urls.py`、README「REST 接口」端点表、
+> `00_阶段计划与红线.md`、C 的 `真源对照表.md`（T-C02）、B 的 `契约入出参_B.md`（T-B04）、
+> 以及 `compliance/` 与 `applications/` 代码实测（C 侧字段）。
+> 逐条登记 method / path / 权限 / 成功码 / 错误码；**V1.0 入参与出参已全部填实**，字段明细见第 6 节。
+> 口径：以 `urls.py` 注册数为准（3 auth + 5 APIView + 8 router = 16 条），另附 README 30 行端点映射，二者不冲突、无虚构端点；
+> 实测发现的 3 处方法登记差异（R13/R14/R16）已在第 4 节变更记录与第 6.4 节更正。
+>
+> 版本沿革：V0.1（T-A02 骨架）→ V0.9（T-A04 部分评审：并入 C 真源对照、状态码语义核对、409 detail 实测）
+> → V1.0（T-A04 收尾：并入 B 侧全部入出参与 C 侧字段明细，状态机统一为 7 状态 / 9 条 ALLOWED）。
+
+---
+
+## 1. 主表：urls.py 注册清单（16 条）
+
+| # | 注册类型 | View / ViewSet | Method | Path | 权限 | 成功码 | 错误码 | 入参（摘要） | 出参（摘要） |
+|---|---|---|---|---|---|---|---|---|---|
+| R01 | auth path | TokenObtainPairView | POST | `/api/auth/token/` | 公开 | 200 | 400 / 401 | `username`,`password` | `access`,`refresh` |
+| R02 | auth path | TokenRefreshView | POST | `/api/auth/token/refresh/` | 公开 | 200 | 400 / 401 | `refresh` | `access` |
+| R03 | auth path | MeView | GET | `/api/auth/me/` | 登录 | 200 | 401 | 无请求体 | 用户全字段（见 §6.1） |
+| R04 | APIView | RulesMetadataView | GET | `/api/rules/` | 登录 | 200 | 401 | 无请求体 | `version`,`config`,`materials`,`riskWeights`,`ruleCatalog`,`textGap` 等 |
+| R05 | APIView | PrecheckView | POST | `/api/precheck/` | 登录 | 200 | 400 / 401 | `organizer`,`title`,时间,`geom`（见 §6.2） | `findings`,`overallLevel`,`hasBlock`,`hasWarn`,`slot` 等 |
+| R06 | APIView | DashboardView | GET | `/api/dashboard/` | 登录 | 200 | 401 | 无请求体 | `generatedAt`,`kpis`,`statusDistribution`,`upcoming` |
+| R07 | APIView | AnalyticsView | GET | `/api/analytics/` | 登录 | 200 | 401 | 无请求体 | `trend`,`riskDistribution`,`airspaceUtilization`,`heatmap` |
+| R08 | APIView | CommandCenterView | GET | `/api/command-center/` | 登录 | 200 | 401 | 无请求体 | `kpis`,`markers`,`flights`,`tasks`,`analytics` |
+| R09 | router | AirspaceZoneViewSet | GET / POST / PUT / PATCH / DELETE | `/api/zones/`、`/api/zones/{id}/` | 读登录；写审核员 | 200 / 201 / 204 | 400 / 401 / 403 / 404 | `code`,`name`,`max_altitude_m`,`boundary` + 选填（见 §6.1） | 分页对象 / 单条全字段 |
+| R10 | router | NoFlyZoneViewSet | GET / POST / PUT / PATCH / DELETE | `/api/no-fly-zones/`、`/api/no-fly-zones/{id}/` | 读登录；写审核员 | 200 / 201 / 204 | 400 / 401 / 403 / 404 | `name`,`category`,`boundary` + 选填（见 §6.1） | 分页对象 / 单条全字段 |
+| R11 | router | FlightApplicationViewSet | GET / POST / PUT / PATCH / DELETE + actions | `/api/applications/`、`/api/applications/{id}/` 及其子动作 | 登录；申请者只见本人；写仅草稿 | 200 / 201 / 204 | 400 / 401 / 403 / 404 / 409 | 见 §6.1 / §6.2 | 序列化器全字段 |
+| R12 | router | OperationLogViewSet | GET | `/api/operation-logs/` | 审核员 | 200 | 401 / 403 | 无请求体 | 分页对象（见 §6.1） |
+| R13 | router | RuntimeSettingViewSet | GET / PUT / PATCH（**无 POST / DELETE**） | `/api/settings/`、`/api/settings/{key}/` | 读登录；写审核员 | 200 | 400 / 401 / 403 / 405 | `key`,`value_json`（见 §6.2） | 裸数组 / `{key,value_json,updated_at,updated_by}` |
+| R14 | router | NotificationViewSet | GET / POST / PATCH + `read`/`read-all`（**无 DELETE**） | `/api/notifications/`、`/api/notifications/{id}/` | 本人；建通知仅审核员 | 200 / 201 | 400 / 401 / 403 / 404 / 405 | `title`,`content`,`level`（见 §6.2） | 分页对象 / 单条 / `{updated}` |
+| R15 | router | MaterialFileViewSet | GET / POST / DELETE | `/api/materials/`、`/api/materials/{id}/` | 登录；非 reviewer 仅本人 | 200 / 201 / 204 | 400 / 401 / 404 | multipart `file`,`code`（见 §6.2） | 分页对象 / 单条含 `sha256` |
+| R16 | router | TerrainSampleViewSet | GET / POST / DELETE + `/estimate/` | `/api/terrain-samples/`、`/api/terrain-samples/{id}/`、`/api/terrain-samples/estimate/` | 读登录；写审核员 | 200 / 201 / 204 | 400 / 401 / 403 / 404 | `lng`,`lat`,`elevation_m`（见 §6.2） | 分页对象 / 单条 / 高程估算 |
+
+> R13/R14/R16 的 Method 已按代码实测更正，原 README/骨架登记的差异见第 4 节。
+> `admin/` 为 Django 后台，不计入本契约的 16 条注册。
+
+---
+
+## 2. 附：README 端点映射（30 行）
+
+| # | 对应注册 | 方法 | 路径 | 说明 | 权限 | 成功码 | 错误码 | 入参（摘要） | 出参（摘要） |
+|---|---|---|---|---|---|---|---|---|---|
+| E01 | R01 | POST | `/api/auth/token/` | JWT 登录（access 2h / refresh 7d） | 公开 | 200 | 400 / 401 | `username`,`password` | `access`,`refresh` |
+| E02 | R02 | POST | `/api/auth/token/refresh/` | 刷新 access | 公开 | 200 | 400 / 401 | `refresh` | `access` |
+| E03 | R03 | GET | `/api/auth/me/` | 当前用户与角色 | 登录 | 200 | 401 | 无 | 用户全字段 |
+| E04 | R09 | GET / POST | `/api/zones/` | 空域分区列表 / 新增 | 读登录，写审核员 | 200 / 201 | 400 / 401 / 403 | `code`,`name`,`max_altitude_m`,`boundary` | 分页 / 单条 |
+| E05 | R09 | GET / PUT / PATCH / DELETE | `/api/zones/{id}/` | 空域分区维护 | 写审核员 | 200 / 204 | 400 / 401 / 403 / 404 | 同上任意子集 | 单条 / 204 |
+| E06 | R10 | GET / POST | `/api/no-fly-zones/` | 禁飞区列表 / 新增 | 读登录，写审核员 | 200 / 201 | 400 / 401 / 403 | `name`,`category`,`boundary` | 分页 / 单条 |
+| E07 | R10 | GET / PUT / PATCH / DELETE | `/api/no-fly-zones/{id}/` | 禁飞区维护 | 写审核员 | 200 / 204 | 400 / 401 / 403 / 404 | 同上任意子集 | 单条 / 204 |
+| E08 | R11 | GET / POST | `/api/applications/` | 申请列表 / 新建草稿 | 登录；申请者只见本人 | 200 / 201 | 400 / 401 / 403 | 列表 query + 申请字段（§6.1） | 分页 / 单条 |
+| E09 | R11 | GET / PUT / PATCH / DELETE | `/api/applications/{id}/` | 详情 / 修改 / 删除（仅草稿） | 本人或管理员 | 200 / 204 | 400 / 401 / 403 / 404 / 409 | 任意子集（仅草稿可改删） | 单条 / 204 |
+| E10 | R11 | GET | `/api/applications/{id}/conflicts/` | 空间冲突预检（纯读、不落库） | 登录 | 200 | 400 / 401 / 404 | 路径 `id` | `level`,`blocked`,`items`(C-01~C-08),`rule_version` |
+| E11 | R11 | POST | `/api/applications/{id}/submit/` | 提交；阻断级冲突 409 + 判定明细 | 本人 | 200 | 400 / 401 / 403 / 404 / 409 | 无请求体 | 完整申请对象（`submitted`） |
+| E12 | R11 | POST | `/api/applications/{id}/approve/` | 批复，`opinion` 必填 | 审核员 | 200 | 400 / 401 / 403 / 404 / 409 | `opinion` | 完整申请对象 |
+| E13 | R11 | POST | `/api/applications/{id}/reject/` | 驳回，`opinion` 必填 | 审核员 | 200 | 400 / 401 / 403 / 404 / 409 | `opinion` | 完整申请对象 |
+| E14 | R11 | POST | `/api/applications/{id}/cancel/` | 取消 | 本人 | 200 | 401 / 403 / 404 / 409 | 无请求体 | 完整申请对象 |
+| E15 | R11 | POST | `/api/applications/{id}/revise/` | 已驳回 / 已退回补充 → 草稿 | 本人 | 200 | 401 / 403 / 404 / 409 | 无请求体 | 完整申请对象 |
+| E16 | R11 | POST | `/api/applications/{id}/attachments/` | 上传附件（multipart，≤10MB） | 本人，仅草稿 | 201 | 400 / 401 / 403 / 404 / 409 | multipart `file`,`category` | 附件对象（§6.1） |
+| E17 | R11 | GET | `/api/applications/review-queue/` | 待审核队列 | 审核员 | 200 | 401 / 403 | 列表 query | 分页对象（仅 `submitted`） |
+| E18 | R12 | GET | `/api/operation-logs/` | 操作日志 | 审核员 | 200 | 401 / 403 | `action`（包含匹配） | 分页对象 |
+| E19 | R11 | GET | `/api/applications/{id}/precheck/` | 合规预审（CMP-* + C-01~C-08 快照，纯读） | 登录 | 200 | 400 / 401 / 404 | 路径 `id` | 合规 + 空间双快照（§6.2） |
+| E20 | R11 | POST | `/api/applications/{id}/approve-with-conditions/` | 附条件批复，`opinion` + `conditions` | 审核员 | 200 | 400 / 401 / 403 / 404 / 409 | `opinion`,`conditions` | 完整申请对象 |
+| E21 | R11 | POST | `/api/applications/{id}/return/` | 退回补充 → `returned` | 审核员 | 200 | 400 / 401 / 403 / 404 / 409 | `opinion` | 完整申请对象 |
+| E22 | R04 | GET | `/api/rules/` | 规则目录、阈值、材料、空域分级、textGap | 登录 | 200 | 401 | 无 | §6.2 |
+| E23 | R05 | POST | `/api/precheck/` | 独立合规预审（任意载荷，纯读） | 登录 | 200 | 400 / 401 | §6.2（几何字段 `geom`） | §6.2（双别名兼容） |
+| E24 | R06 | GET | `/api/dashboard/` | 运行概览 KPI / 风险分布 / 未来 7 日 | 登录 | 200 | 401 | 无 | §6.2 |
+| E25 | R07 | GET | `/api/analytics/` | 近 7 日趋势、空域利用率 | 登录 | 200 | 401 | 无 | §6.2（含 `airspaceUtilization`） |
+| E26 | R08 | GET | `/api/command-center/` | 指挥中心：飞行标记、待审任务、风险分布 | 登录 | 200 | 401 | 无 | §6.2 |
+| E27 | R13 | GET / PUT / PATCH | `/api/settings/`、`/api/settings/{key}/` | 运行时规则配置覆盖 `DEFAULT_CONFIG`（**无 POST / DELETE**） | 读登录 / 写审核员 | 200 | 400 / 401 / 403 / 405 | `key`,`value_json` | §6.2 |
+| E28 | R14 | GET / POST / PATCH + `read`/`read-all` | `/api/notifications/` | 站内通知（**无 DELETE**） | 本人 | 200 / 201 | 400 / 401 / 403 / 404 / 405 | `title`,`content`,`level` | §6.2 |
+| E29 | R15 | GET / POST / DELETE | `/api/materials/` | 材料库（SHA-256 核验） | 登录 | 200 / 201 / 204 | 400 / 401 / 404 | multipart `file`,`code` | §6.2 |
+| E30 | R16 | GET / POST / DELETE + `/estimate/` | `/api/terrain-samples/` | 地形高程样本（AGL 插值） | 登录；写审核员 | 200 / 201 / 204 | 400 / 401 / 403 / 404 | `lng`,`lat`,`elevation_m` | §6.2 |
+
+查询参数：`zones` 支持 `is_active` / `zone_type`；`no-fly-zones` 支持 `is_active` / `category`；
+`applications` 支持 `status` / `purpose` / `start_from` / `start_to` / `ordering`（只允许 `start_time` / `-start_time` / `created_at` / `-created_at` / `submitted_at` / `-submitted_at`，默认 `-created_at`）；
+`operation-logs` 支持 `action`（包含匹配，忽略大小写）。
+
+---
+
+## 3. 字段来源（V1.0 已全部填实）
+
+| 归属 | 覆盖注册 | 字段来源 |
+|---|---|---|
+| B（M01/02/03/07） | R01~R03、R09、R10、R11、R12 | B 的 `契约入出参_B.md`（T-B04，2026-11-28），逐条并入 §6.1 |
+| C（M04/05/06/08/09） | R04~R08、R13~R16，以及 E10/E19 | T-C02 真源对照（判定口径，§5.2）+ `compliance/` 代码实测（字段明细，§6.2） |
+
+> §6.3 统一状态机口径为 7 状态 / 9 条 ALLOWED，与 `transition.py` 代码一致；
+> B 文档第 4 节所列 5 项差异已在第 4 节变更记录逐项处理。
+
+## 4. 变更记录
+
+| 项 | 结论 |
+|---|---|
+| README 端点表 30 行 vs `urls.py` 16 条注册 | 30 行是 16 条注册（含 `@action` 子动作）的展开，未发现虚构端点；本文件两表一一映射 |
+| V0.9 → V1.0 | 并入 B 侧入出参与 C 侧字段明细，状态机统一 7 状态/9 条，全部主表与映射表字段不再留空 |
+| 状态码口径 | V0.9 已核对完毕（§5.1）；409 覆盖阻断级冲突、非法状态迁移、重复审核三类 |
+| C 真源对照 | V0.9 已并入 §5.2（来源：`真源对照表.md` / T-C02） |
+| B 侧入出参 | V1.0 已并入 §6.1（来源：`契约入出参_B.md` / T-B04） |
+| 状态口径差异（B 文档 §4-1） | B 催办稿曾写「7 状态 / 10 条」；以代码 `transition.py` 为准统一为 **7 状态 / 9 条 ALLOWED**，A 分支 `a0976dc` 已同口径 |
+| 实体命名差异（B 文档 §4-2） | 契约统一用代码类名 `FlightApplication` / `DroneInfo`；需求书 `Application` / `DroneModel` 为设计期命名，`fr-trace.md` 定稿时注明映射 |
+| 测试基线（B 文档 §4-3） | G2 单测以合并后基线填写：C 分支实测 59/59（37 基础 + 22 冲突）；B 新增断言见 `applications/tests.py`；前端基线见 D 分支 `前端基线.md` |
+| 独立预审几何字段（B 文档 §4-4） | `POST /api/precheck/` 用 `geom`（GeoJSON），`flight_area` 为兼容别名；申请侧用 `flight_area`，二者按端点区分（§6.2） |
+| B03 验收命令（B 文档 §4-5） | `manage.py test compliance applications` 与 `verify_reference` 两条均已执行，G2 记录以合并后全量命令为准 |
+| **方法登记差异 R13** | 骨架登记 GET/POST/PUT/PATCH/DELETE → 代码实际 GET/PUT/PATCH；`POST /api/settings/` 与 `DELETE /api/settings/{key}/` 均返回 405，已更正 |
+| **方法登记差异 R14** | 骨架登记含 DELETE → 代码实际无 DELETE（405），另有 `/{id}/read/`、`/read-all/` 子动作，已更正 |
+| **方法登记差异 R16** | 骨架漏列 `/api/terrain-samples/estimate/`（GET/POST），已补充 |
+| 附加发现 R13 列表 | `GET /api/settings/` 返回裸数组，不走全局分页；其余列表均用 `count/next/previous/results` |
+
+---
+
+## 5. V0.9 评审并入（T-A04，2026-11-28）
+
+### 5.1 状态码语义核对（步骤 1 / 2）
+
+| 码 | 语义（统一口径） | 覆盖场景 / 证据 |
+|---|---|---|
+| 200 | 读操作与幂等动作成功 | GET 列表/详情、`submit`、各 `@action` |
+| 201 | 新建资源成功 | 草稿创建、附件上传（E16）、配置/材料/地形新增 |
+| 400 | 请求体校验失败 | 缺 `opinion`（approve/reject/附条件/退回）、非法时间、几何格式错误（实测：缺 organizer → 400「组织单位至少 2 个字符」） |
+| 401 | 未认证 / token 失效 | 全部需登录端点 |
+| 403 | 已认证无权限 | 非审核员写、非本人操作 |
+| 404 | 资源不存在 | `{id}` 未命中 |
+| 409 | 业务状态/规则冲突，不落库 | ①阻断级合规/冲突（CMP-*、C-01/02/05）；②非法状态迁移；③重复审核。**实测**见下 |
+
+**409 detail 实测**（步骤 2，curl 提交命中禁飞区的载荷到 `POST /api/precheck/`）：
+- 载荷：`geom` 用 GeoJSON Polygon（字段是 `geom` 或 `flight_area`，后者须为 GeoJSON 对象；传 WKT 字符串会 500）、
+  必填 `organizer` / `title` / `start_time` / `end_time`。
+- 返回：`overallLevel=BLOCK`、`hasBlock=true`、`hasWarn=true`、`findings` 6 条。
+- 阻断级 finding 结构（判定明细，即 409 响应体的 detail 依据）：
+  `{"ruleId":"CMP-ZONE-002","category":"zone","level":"BLOCK","title":"申请区域涉及禁飞空域",
+  "legalBasis":"无人驾驶航空器飞行管理暂行条例·管制空域","advice":"禁止在「演示机场净空保护区」内开展表演活动。",
+  "evidence":{"zoneCode":"NF-0001","zoneName":"演示机场净空保护区"}}`
+- 结论：409 的 detail 内含 `ruleId` + `evidence` 判定明细，**符合任务卡预期**「返回含 C-01 等判定明细」的语义
+  （合规侧为 `CMP-ZONE-002`，空间冲突侧为 `C-01~C-08`，同一 detail 结构）。
+
+### 5.2 C 侧判定真源并入（来源：T-C02 `真源对照表.md`）
+
+| 核对项 | 结论 | 契约影响端点 |
+|---|---|---|
+| CMP-* 合规判定唯一真源 | `backend/compliance/rules.py` 的 `precheck()`，无第二套入口 | E19 / E23 / E11（提交）出参判定明细 |
+| 空间冲突判定真源 | `backend/applications/services/conflict.py` 的 `check_conflicts()`（C-01~C-08） | E10 conflicts / E11 submit 409 detail |
+| 旧 `applications/services/precheck.py:run()` | 仍存在但无调用方，未进主流程；按红线不删不改 | 无（历史遗留，不影响契约） |
+| `/api/rules/` 含 `textGap` | 成立（中文文案缺口以 `REFERENCE_TEXT_GAP` 标注，不冒充原文） | E22 出参含 `textGap` 字段 |
+| 规则目录条数 | 16 条（CMP-ZONE-001 ~ CMP-UAV-001） | E22 出参 ruleCatalog |
+| 运行时配置覆盖链 | `RuntimeSetting` → `runtime_config()` → `build_context()` → `rules.precheck()` 正常 | E27 配置覆盖影响 E19/E23 判定 |
+| 阈值 | `DEFAULT_CONFIG` 12 键，以代码为准（如 highRiskThreshold=70、mediumRiskThreshold=45、materialLimitMb=20） | E22 / E27 |
+
+---
+
+## 6. V1.0 字段明细并入（T-A04 收尾，2026-11-28）
+
+### 6.1 B 侧（M01/02/03/07，来源 `契约入出参_B.md` / T-B04）
+
+**通用口径**：除 R01/R02 外全部 `Authorization: Bearer <access_token>`；access 2h / refresh 7d；
+分页 `PAGE_SIZE=20`，顶层 `count`/`next`/`previous`/`results`；几何入参为 WGS84 / EPSG:4326 GeoJSON
+（`Polygon` 在期望 `MultiPolygon` 时自动包装，支持 `Feature` 包裹与 JSON 字符串，出参为 GeoJSON dict）；
+`USE_TZ=True` 库内 UTC；状态只能经 `transition.transition()` 在 `transaction.atomic()` + advisory lock 内变更。
+
+- **R01 / E01**：入 `username`,`password`；出 200 `{access,refresh}`；错 400 缺字段、401 账密错。
+- **R02 / E02**：入 `refresh`；出 200 `{access}`；错 400 缺字段、401 无效/过期。
+- **R03 / E03**：无请求体；出 200 `id`,`username`,`real_name`,`role`,`role_display`,`user_type`,`user_type_display`,`org_name`,`phone`,`is_reviewer`,`is_admin`,`is_staff`,`date_joined`（只读）；错 401。
+- **R09 / E04~E05**：读登录 / 写审核员；query `is_active`,`zone_type`（六值 `free`/`performance`/`restricted`/`controlled`/`temporary`/`no_fly`），默认按 `code` 升序。POST 必填 `code`(≤32,唯一),`name`(≤100),`max_altitude_m`,`boundary`；选填 `zone_type`(默认 free),`min_altitude_m`(0),`strictness`(0~5),`capacity`(2),`effective_from/to`,`rule_text`,`source`,`color`,`version`,`is_active`,`description`。出参加 `id`,`zone_type_display`,`reference_zone_type`,`created_at`,`updated_at`；DELETE 204。副作用写 `audit.OperationLog`。错 400 几何非法/类型不符/`code` 重复、401/403/404。
+- **R10 / E06~E07**：同 R09 权限；query `category`（`airport`/`military`/`government`/`crowd`/`other`），默认按 `id` 升序。POST 必填 `name`,`category`,`boundary`；选填 `buffer_m`(0),`effective_from/to`,`legal_basis`,`is_active`,`remark`。出参加 `id`,`category_display`,`effective_now`；DELETE 204。错 400 几何非法/枚举非法、401/403/404。
+- **R11 基础 CRUD / E08~E09**：列表 query `status`,`purpose`,`start_from`,`start_to`,`ordering`；申请者只见本人，审核员/管理员见全部。POST 必填 `title`,`purpose`,`start_time`,`end_time`(晚于 start),`max_altitude_m`(>0)，且须有 `flight_area`（GeoJSON）**或** `center_point`(Point)+`radius_m`(>0)；选填 `description`,`zone`,`radius_m`,`drone_total`,`is_night`,`expected_audience`,`organizer`(≤200),`activity_type`,起降点/中心点坐标,`alt_lower_m`,`takeoff_ground_elevation`,`terrain_elevation`,`max_takeoff_weight_kg`,`max_speed_ms`,`notes`,`drones`[]。只读字段（传入无效）：`id`,`application_no`,`applicant`,`status`,`conflict_*`,`risk_*`,`alt_lower_agl`,`alt_upper_agl`,`uav_category`,`materials_json`,`precheck_json`,`approval_route_json`,`filing_no`,`decision_note`,`reviewer*`,`submitted_at`,`decided_at`,`created_at`/`updated_at`,`attachments`,`reviews`。出参含 `applicant_info`,`zone_info`,`status_display`,`purpose_display`,`risk_level_display`,`drones`,`attachments`,`reviews`。PUT/PATCH 仅草稿（改删非草稿 409）。提交阶段活动名称/组织单位不足 2 字符 → 400（错误挂 `flight_area`）。
+- **E10 / E19**：归 C，见 §6.2。
+- **E11 submit**：无请求体；`transaction.atomic()` + advisory lock（`8_000_000 + pk`）→ 重跑 C-01~C-08 与 CMP-* → 写快照 → 全局锁 `7_000_001` 生成 `FA+yyyyMMdd+4位流水` → `transition("submit")`。出 200 完整对象（`submitted`，编号已生成）；错 409 阻断级冲突（保持 `draft` 且编号为空）/ 非草稿重复提交。
+- **E12/E13/E20/E21 四决定**：`approve`/`reject`/`return` 必填 `opinion`（非空字符串），`approve-with-conditions` 另需 `conditions`（字符串或字符串数组→`conditions_json`）；权限审核员/管理员；advisory lock → 写 `decision_note`/`reviewer`/`reviewer_name` → 附条件写 `conditions_json` → 批复/附条件批复生成 `filing_no` → `transition()` 落 `ReviewRecord` → `log_action()` → 站内通知。出 200 完整对象（`reviews` 含本次）；错 400 空 `opinion`、403 非审核员、409 非 `submitted` 或重复审核。
+- **E14/E15**：无请求体；`revise` 仅 `rejected`/`returned` 可用回到 `draft`；错 401/403 非本人、404、409 非法迁移。
+- **E16 附件**：multipart `file` 必填（≤10MB）、`category` 选填（`plan`/`license`/`insurance`/`other`，默认 other）；仅草稿本人；出 201 `{id,category,category_display,file,original_name,size_bytes,mime_type,uploaded_at}`；错 400 缺文件/超限/枚举非法、409 非草稿；副作用写 `application.attachment` 日志。
+- **E17 审核队列**：无请求体；仅 `status=submitted`，按 `submitted_at` 升序分页；错 401/403。
+- **R12 / E18**：审核员；query `action`（包含匹配，忽略大小写），按 `created_at` 倒序分页；出字段 `id`,`actor`,`actor_name`,`action`,`target_type`,`target_id`,`detail`,`ip`,`created_at`；只读，无写接口。
+
+### 6.2 C 侧（M04/05/06/08/09，来源 T-C02 + `compliance/` 代码实测）
+
+- **R04 / E22 `GET /api/rules/`**：无请求体；出 `version`,`config`（12 键，含 `timeSlotMinutes`,`slotSoftLockMinutes`,`timeSafetyBufferMinutes`,`verticalSafetyBufferMeters`,`legalLeadHours`,`legalCutoffHour`,`recommendedLeadWorkingDays`,`highRiskThreshold`,`mediumRiskThreshold`,`maxFormationCount`,`maxAudience`,`materialLimitMb`）,`materials`（9 项 `{code,name,level}`）,`riskWeights`{scale,audience,altitude,night,sensitivity},`strictness`,`zoneLabels`,`legacyZoneTypeMap`,`ruleCatalog`（16 项 `{ruleId,category,title}`）,`textGap`；错 401。
+- **R05 / E23 `POST /api/precheck/`**：JSON 对象（或包在 `payload` 键下）；**必填** `organizer`/`organization`(≥2 字符)、`title`/`activityName`(≥2 字符)、`startTime`/`start_time`、`endTime`/`end_time`；选填 `geom`（GeoJSON Polygon/MultiPolygon，兼容 `flight_area`；缺省按 `centerLng`/`centerLat`+`widthLng`/`heightLat` 生成矩形）,`centerLng/Lat`,`altLower/altUpper`,`takeoffGroundElevation`,`terrainElevation`,`formationCount`,`expectedAudience`,`isNight`,`takeoffLng/Lat`,`uavCategory`,`maxTakeoffWeightKg`,`maxSpeedMs`,`materials[]`,`notes`。出参 `normalized`,`computed`{center,areaM2,height,altitudeRange,strictestZone,strictness,takeoffZones,areaZones,allZones,inferredCategory,effectiveCategory,legalDeadline,leadHours,hoursToDeadline},`risk`{score,level,levelName,factors},`route`{slaWorkingDays,countersignDepts,needOnsiteInspection,pathName},`findings`[{ruleId,category,level,title,legalBasis,advice,evidence}],`checklist`,`overallLevel`(BLOCK/WARN/PASS),`hasBlock`,`hasWarn`,`ruleVersion`,`elapsedMs`,`slot`{capacity,occupied,available,blocked,conflicts[]}；错 400 非 JSON/字段校验，401。
+- **R06 / E24 `GET /api/dashboard/`**：无入参（非 reviewer 仅本人数据）；出 `generatedAt`,`kpis`{total,pending,approved,returned,highRisk,averageRisk,upcoming7d,zones,noFlyZones,unreadNotifications,materials,terrainSamples},`statusDistribution`,`riskDistribution`,`upcoming`[{id,title,applicationNo,startTime,status,riskLevel,riskScore}],`approvalRate`；错 401。
+- **R07 / E25 `GET /api/analytics/`**：无入参；出 `trend`[{date,count}],`riskDistribution`,`airspaceUtilization`[{code,name,used,capacity,percent,color}]（**FR-021 独立断言点**，见 C 分支 `verify_reference.py:176`）,`heatmap`[{date,cells}],`generatedAt`；错 401。
+- **R08 / E26 `GET /api/command-center/`**：无入参；出 `generatedAt`,`kpis`,`riskDistribution`,`analytics`（同 R07 全字段）,`markers`[{id,title,applicationNo,lng,lat,status,riskLevel,riskScore,startTime}],`flights`（=dashboard.upcoming）,`tasks`（最多 12 条 `submitted`）；错 401。
+- **R13 / E27 `/api/settings/`**：GET list 返回**裸数组**（不走分页）[{key,value_json}]；GET `/{key}/` 返回 `{key,value_json}`（不存在 key → 200 空 `{}`，`runtime` → `DEFAULT_CONFIG`）；PUT/PATCH `/{key}/`：路径 `key` 仅允许 `runtime`，`value_json`（dict，键须 ∈ `DEFAULT_CONFIG`）或整个请求体作配置；出 `{key,value_json,updated_at,updated_by}`。**POST /api/settings/ 与 DELETE /api/settings/{key}/ 均为 405**；错 400（value_json 非 dict/未知配置项/key≠runtime）、401、403、405。
+- **R14 / E28 `/api/notifications/`**：GET list query `page`,`page_size` → 分页对象[{id,user,title,content,level,read_at,is_read,created_at}]；POST 必填 `title`,`content`，选填 `level`(INFO/SUCCESS/WARN/ERROR，默认 INFO)，仅 reviewer 可建；PATCH `/{id}/` 部分字段；`POST /{id}/read/`、`POST /read-all/` 无入参（后者出 `{updated:int}`）；**DELETE 为 405**；错 400/401/403/404/405。
+- **R15 / E29 `/api/materials/`**：GET list query `page`,`page_size`（非 reviewer 仅本人）→ 分页对象[{id,code,material_name,material_level,original_name,url,mime_type,size_bytes,sha256,created_at}]（`file` write_only）；POST multipart 必填 `file`（≤ `materialLimitMb`，默认 20MB）、`code`(M01~M09)，出 201 单条；DELETE `/{id}/` → 204；错 400 缺文件/超限/code 非法、401、404。
+- **R16 / E30 `/api/terrain-samples/`**：GET list query `page`,`page_size` → 分页对象[{id,name,lng,lat,elevation_m,source,created_at}]；POST 必填 `lng`,`lat`,`elevation_m`，选填 `name`,`source`（写需 reviewer）→ 201；DELETE `/{id}/`（reviewer）→ 204；`GET|POST /estimate/` 必填 `lng`,`lat`(float) → `{lng,lat,elevationM,source,samples,nearest?}`（无样本时 `elevationM=0.0`,`source="DEFAULT"`,`samples=0`）；错 400/401/403/404。
+- **E10 `GET /api/applications/{id}/conflicts/`**：路径 `id`（按权限过滤），无 query；出 `level`("none"/"warning"/"blocking"),`blocked`,`checked_at`(ISO/null),`items`[{code:C-01~C-08,level,message,ref_type:`nofly_zone`/`application`/`airspace_zone`,ref_id,ref_name}],`rule_version`("v1")；错 400 缺 `flight_area`、401、404。
+- **E19 `GET /api/applications/{id}/precheck/`**：路径 `id`；出 E10 全部字段 + `normalized`,`computed`,`risk`,`route`,`findings`,`checklist`,`overallLevel`,`hasBlock`,`hasWarn`,`ruleVersion`,`elapsedMs`,`slot`,`applicationId`,`applicationNo`,`spatialConflict`；兼容别名 `level`(pass/warning/blocking),`blocked`,`checked_at`,`rule_version`,`materials`(=checklist),`recommendation`{sla_working_days,...},`conflict`(=spatialConflict)；错 400/401/404。
+
+### 6.3 状态机与权限口径（7 状态 / 9 条 ALLOWED）
+
+**7 个状态**（`FlightApplication.Status`）：`draft`、`submitted`、`approved`、`rejected`、`returned`、`cancelled`、`expired`。
+**9 条迁移**（唯一授权定义处 `backend/applications/services/transition.py` 的 `ALLOWED`）：
+
+| # | 当前状态 | 动作 | 目标状态 | 角色 |
+|---|---|---|---|---|
+| 1 | draft | submit | submitted | applicant |
+| 2 | submitted | approve | approved | reviewer |
+| 3 | submitted | conditional | approved | reviewer |
+| 4 | submitted | reject | rejected | reviewer |
+| 5 | submitted | return | returned | reviewer |
+| 6 | submitted | cancel | cancelled | applicant |
+| 7 | rejected | revise | draft | applicant |
+| 8 | returned | revise | draft | applicant |
+| 9 | approved | expire | expired | system |
+
+- 审核意见必填在 `transition()` 内校验（`action in REVIEW_ACTION and not opinion.strip()`），视图 `_decide()` 也做前置校验，二者不冲突。
+- `expire` 由系统触发，当前无对外 HTTP 端点，不计入 30 行端点映射。
+- 非法迁移一律 409（不落库），禁止 `queryset.update(status=...)`；提交/审核在 `transaction.atomic()` + advisory lock 内。
+
+### 6.4 字段并入完成自检
+
+| 检查项 | 结果 |
+|---|---|
+| 主表 16 条入参/出参 | 全部填实（摘要列 + §6 明细），无空栏 |
+| 端点映射 30 行入参/出参 | 全部填实，无空栏 |
+| B 侧 R01~R03、R09~R12 与 E01~E09/E11~E18/E20~E21 | 已按 `契约入出参_B.md` 逐条并入，无 TODO(B) |
+| C 侧 R04~R08、R13~R16 与 E10/E19/E22~E30 | 已按 T-C02 + 代码实测逐条并入，无 TODO(C) |
+| 状态机口径 | 7 状态/9 条，与 `transition.py` 及 A 分支 `a0976dc` 一致 |
+| 方法登记差异 | R13/R14/R16 三处已更正，详见第 4 节 |
+| 版本 | V1.0；G4 PR Review 通过后由 T-A08 确认定稿状态 |

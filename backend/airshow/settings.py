@@ -11,12 +11,19 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-SECRET_KEY = os.environ.get(
-    "DJANGO_SECRET_KEY",
-    "django-insecure-4)4+6b8v9s2%0mbj!!^bx*#7$pjh$6z-1)shd#jq_qfp4d*mg2",
-)
-
 DEBUG = os.environ.get("DJANGO_DEBUG", "1") == "1"
+
+# 生产化 P1（T-A06）：SECRET_KEY 从环境变量读取。
+# 开发环境（DJANGO_DEBUG=1）保留内置默认值，保证本地容器开箱即用；
+# 生产环境（DJANGO_DEBUG=0）若缺值或仍为占位符则直接报错，避免带弱密钥上线。
+_DEV_SECRET_KEY = "django-insecure-4)4+6b8v9s2%0mbj!!^bx*#7$pjh$6z-1)shd#jq_qfp4d*mg2"
+SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
+if DEBUG:
+    SECRET_KEY = SECRET_KEY or _DEV_SECRET_KEY
+elif not SECRET_KEY or SECRET_KEY.upper().startswith(("REPLACE_WITH", "CHANGE_ME")):
+    raise RuntimeError(
+        "DJANGO_SECRET_KEY 未设置或仍为占位符：生产环境（DJANGO_DEBUG=0）必须配置强随机密钥。"
+    )
 
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "0.0.0.0", "*"] if DEBUG else []
 
