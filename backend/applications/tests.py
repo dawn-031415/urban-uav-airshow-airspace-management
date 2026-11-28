@@ -6,12 +6,14 @@
 from datetime import timedelta
 
 from django.contrib.gis.geos import MultiPolygon, Polygon
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
 from accounts.models import User
 from airspace.models import AirspaceZone, NoFlyZone
-from .models import FlightApplication, ReviewRecord
+from .models import Attachment, FlightApplication, ReviewRecord
 
 BASE_LON, BASE_LAT = 120.1500, 30.2500
 NO_FLY_LON, NO_FLY_LAT = 120.2200, 30.3100
@@ -362,3 +364,219 @@ class ApplicationAPITests(APITestCase):
                                HTTP_ACCEPT="application/json")
         self.assertEqual(logs.status_code, 200)
         self.assertGreaterEqual(logs.data["count"], 1)
+
+
+class ReviewDecisionAndAttachmentTests(APITestCase):
+    """FR-017 四种决定 + FR-018 附件上传的执行断言（T-B06 / T-B07）。"""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.applicant = User.objects.create_user(
+            username="dec_applicant", password="app123456",
+            real_name="表演申请方", role=User.Role.APPLICANT,
+            user_type=User.UserType.ORGANIZATION, org_name="演示表演单位")
+        cls.other = User.objects.create_user(
+            username="dec_other", password="app123456",
+            real_name="另一位申请者", role=User.Role.APPLICANT,
+            user_type=User.UserType.PERSONAL)
+        cls.reviewer = User.objects.create_user(
+            username="dec_reviewer", password="rev123456",
+            real_name="审核员", role=User.Role.REVIEWER,
+            user_type=User.UserType.ORGANIZATION, org_name="演示空域管理机构")
+        AirspaceZone.objects.create(
+            code="DEC-ZONE", name="测试可申请区",
+            zone_type=AirspaceZone.ZoneType.FREE,
+            boundary=_square(BASE_LON, BASE_LAT, 0.030, 0.030),
+            min_altitude_m=0, max_altitude_m=120, is_active=True)
+
+    # ---------- 工具 ----------
+
+    def _auth(self, username, password):
+        resp = self.client.post(
+            "/api/auth/token/",
+            {"username": username, "password": password}, format="json")
+        self.assertEqual(resp.status_code, 200, resp.data)
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {resp.data['access']}")
+
+    def _payload(self, **overrides):
+        now = timezone.now() + timedelta(days=3)
+        payload = {
+            "title": "四种决定验收表演",
+            "purpose": "performance",
+            "organizer": "演示表演单位",
+            "flight_area": _geojson_box(BASE_LON, BASE_LAT, 0.001),
+            "start_time": now.isoformat(),
+            "end_time": (now + timedelta(hours=2)).isoformat(),
+            "max_altitude_m": 100,
+            "drone_total": 10,
+        }
+        payload.update(overrides)
+        return payload
+
+    def _create(self, **overrides):
+        resp = self.client.post("/api/applications/", self._payload(**overrides),
+                                format="json")
+        self.assertEqual(resp.status_code, 201, resp.data)
+        return resp.data["id"]
+
+    def _submit(self, pk):
+        resp = self.client.post(f"/api/applications/{pk}/submit/", {},
+                                format="json",
+                                HTTP_ACCEPT="application/json")
+        self.assertEqual(resp.status_code, 200, resp.data)
+        return resp
+
+    def _submitted_application(self, **overrides):
+        self._auth("dec_applicant", "app123456")
+        pk = self._create(**overrides)
+        self._submit(pk)
+        return pk
+
+    # ---------- FR-017：四种决定执行断言 ----------
+
+    def test_four_decisions_persist_status_and_review_record(self):
+        """approve / conditional / reject / return 四种决定各有落库断言。"""
+        cases = (
+            ("approve", {"opinion": "同意"}, "approved", "approve", True),
+            ("approve-with-conditions",
+             {"opinion": "同意，附加条件", "conditions": ["限高 100 米", "避开人群"]},
+             "approved", "conditional", True),
+            ("reject", {"opinion": "材料不全"}, "rejected", "reject", False),
+            ("return", {"opinion": "请补充飞行计划"}, "returned", "return", False),
+        )
+        for index, (path, body, expected_status, action, has_filing_no) in enumerate(cases):
+            with self.subTest(decision=path):
+                start = timezone.now() + timedelta(days=3 + index)
+                pk = self._submitted_application(
+                    start_time=start.isoformat(),
+                    end_time=(start + timedelta(hours=2)).isoformat())
+                self._auth("dec_reviewer", "rev123456")
+                resp = self.client.post(
+                    f"/api/applications/{pk}/{path}/", body,
+                    format="json", HTTP_ACCEPT="application/json")
+                self.assertEqual(resp.status_code, 200, resp.data)
+                self.assertEqual(resp.data["status"], expected_status)
+                self.assertEqual(resp.data["decision_note"], body["opinion"])
+                self.assertEqual(resp.data["reviews"][0]["action"], action)
+
+                obj = FlightApplication.objects.get(pk=pk)
+                self.assertEqual(obj.status, expected_status)
+                self.assertEqual(obj.decision_note, body["opinion"])
+                self.assertEqual(bool(obj.filing_no), has_filing_no)
+                if action == "conditional":
+                    self.assertEqual(obj.conditions_json,
+                                     ["限高 100 米", "避开人群"])
+
+                record = ReviewRecord.objects.get(application_id=pk)
+                self.assertEqual(record.action, action)
+                self.assertEqual(record.opinion, body["opinion"])
+                self.assertEqual(record.status_before, "submitted")
+                self.assertEqual(record.status_after, expected_status)
+
+    def test_decision_without_opinion_rejected_for_all_four(self):
+        pk = self._submitted_application()
+        self._auth("dec_reviewer", "rev123456")
+        for path in ("approve", "approve-with-conditions", "reject", "return"):
+            with self.subTest(decision=path):
+                resp = self.client.post(f"/api/applications/{pk}/{path}/", {},
+                                        format="json",
+                                        HTTP_ACCEPT="application/json")
+                self.assertEqual(resp.status_code, 400)
+                self.assertIn("opinion", resp.data)
+        self.assertFalse(ReviewRecord.objects.filter(application_id=pk).exists())
+
+    def test_repeat_decision_rejected_with_409(self):
+        pk = self._submitted_application()
+        self._auth("dec_reviewer", "rev123456")
+        first = self.client.post(f"/api/applications/{pk}/approve/",
+                                 {"opinion": "同意"}, format="json")
+        self.assertEqual(first.status_code, 200, first.data)
+        again = self.client.post(f"/api/applications/{pk}/approve/",
+                                 {"opinion": "再批一次"}, format="json",
+                                 HTTP_ACCEPT="application/json")
+        self.assertEqual(again.status_code, 409)
+        self.assertEqual(ReviewRecord.objects.filter(application_id=pk).count(), 1)
+
+    def test_operation_logs_record_decisions(self):
+        pk = self._submitted_application()
+        self._auth("dec_reviewer", "rev123456")
+        resp = self.client.post(f"/api/applications/{pk}/approve-with-conditions/",
+                                {"opinion": "同意并附加条件",
+                                 "conditions": ["限高 100 米"]}, format="json")
+        self.assertEqual(resp.status_code, 200, resp.data)
+        logs = self.client.get(
+            "/api/operation-logs/?action=application.conditional",
+            HTTP_ACCEPT="application/json")
+        self.assertEqual(logs.status_code, 200)
+        self.assertGreaterEqual(logs.data["count"], 1)
+        self.assertEqual(logs.data["results"][0]["action"],
+                         "application.conditional")
+
+    # ---------- FR-018：附件上传执行断言 ----------
+
+    def test_attachment_upload_returns_201_and_persists(self):
+        self._auth("dec_applicant", "app123456")
+        pk = self._create()
+        resp = self.client.post(
+            f"/api/applications/{pk}/attachments/",
+            {"file": SimpleUploadedFile("plan.txt", b"flight plan",
+                                        content_type="text/plain"),
+             "category": "plan"},
+            format="multipart", HTTP_ACCEPT="application/json")
+        self.assertEqual(resp.status_code, 201, resp.data)
+        self.assertEqual(resp.data["original_name"], "plan.txt")
+        self.assertEqual(resp.data["size_bytes"], len(b"flight plan"))
+        self.assertEqual(resp.data["category"], "plan")
+        self.assertEqual(Attachment.objects.filter(application_id=pk).count(), 1)
+        detail = self.client.get(f"/api/applications/{pk}/",
+                                 HTTP_ACCEPT="application/json")
+        self.assertEqual(len(detail.data["attachments"]), 1)
+
+    def test_attachment_upload_validation(self):
+        self._auth("dec_applicant", "app123456")
+        pk = self._create()
+        url = f"/api/applications/{pk}/attachments/"
+
+        missing = self.client.post(url, {"category": "plan"},
+                                   format="multipart")
+        self.assertEqual(missing.status_code, 400)
+        self.assertIn("file", missing.data)
+
+        bad_category = self.client.post(url, {
+            "file": SimpleUploadedFile("a.txt", b"a", content_type="text/plain"),
+            "category": "unknown"}, format="multipart")
+        self.assertEqual(bad_category.status_code, 400)
+        self.assertIn("category", bad_category.data)
+
+        with override_settings(FILE_UPLOAD_MAX_MEMORY_SIZE=10):
+            oversize = self.client.post(url, {
+                "file": SimpleUploadedFile("big.txt", b"x" * 11,
+                                          content_type="text/plain"),
+                "category": "plan"}, format="multipart")
+        self.assertEqual(oversize.status_code, 400)
+        self.assertIn("file", oversize.data)
+        self.assertEqual(Attachment.objects.filter(application_id=pk).count(), 0)
+
+    def test_attachment_upload_rejected_after_submit(self):
+        pk = self._submitted_application()
+        resp = self.client.post(
+            f"/api/applications/{pk}/attachments/",
+            {"file": SimpleUploadedFile("late.txt", b"late",
+                                        content_type="text/plain")},
+            format="multipart", HTTP_ACCEPT="application/json")
+        self.assertEqual(resp.status_code, 409)
+        self.assertEqual(Attachment.objects.filter(application_id=pk).count(), 0)
+
+    def test_other_applicant_cannot_upload_to_draft(self):
+        self._auth("dec_applicant", "app123456")
+        pk = self._create()
+        self._auth("dec_other", "app123456")
+        resp = self.client.post(
+            f"/api/applications/{pk}/attachments/",
+            {"file": SimpleUploadedFile("other.txt", b"other",
+                                        content_type="text/plain")},
+            format="multipart", HTTP_ACCEPT="application/json")
+        # 列表 queryset 已按申请人过滤，他人草稿不可见（404 而非 403）
+        self.assertEqual(resp.status_code, 404)
+        self.assertEqual(Attachment.objects.filter(application_id=pk).count(), 0)

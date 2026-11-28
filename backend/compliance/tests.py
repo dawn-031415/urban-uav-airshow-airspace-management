@@ -5,7 +5,9 @@ BLOCK / WARN / PASS 分支与阈值边界。
 """
 from datetime import datetime, timedelta, timezone
 
-from django.test import SimpleTestCase
+from django.contrib.auth import get_user_model
+from django.test import SimpleTestCase, TestCase
+from rest_framework.test import APIClient
 
 from . import geometry as geo
 from . import rules
@@ -269,3 +271,111 @@ class RulesTests(SimpleTestCase):
         finding = rules.build_finding("CMP-X-001", "zone", "BLOCK", "标题")
         self.assertEqual(set(finding), {"ruleId", "category", "level", "title",
                                         "legalBasis", "advice", "evidence"})
+
+
+class BoundaryTests(SimpleTestCase):
+    """T-C06：边界与异常输入。纯函数层保证不抛未捕获异常、不出现 500 语义。"""
+
+    def test_empty_or_invalid_geometry_rejected(self):
+        with self.assertRaises(ValueError):
+            geo.normalize_geometry({"type": "Polygon", "coordinates": []})
+        with self.assertRaises(ValueError):
+            geo.normalize_geometry({"type": "Point", "coordinates": [120.15, 30.25]})
+        with self.assertRaises(ValueError):
+            rules.precheck(body(geom={"type": "Polygon", "coordinates": []}), context())
+        with self.assertRaises(ValueError):
+            rules.precheck(body(geom={"type": "Point", "coordinates": [120.15, 30.25]}),
+                           context())
+
+    def test_too_few_vertices_rejected(self):
+        ring = [[120.14, 30.24], [120.16, 30.24], [120.15, 30.26]]
+        with self.assertRaises(ValueError):
+            rules.precheck(body(geom={"type": "Polygon", "coordinates": [ring]}), context())
+
+    def test_illegal_coordinates_and_numbers_rejected(self):
+        with self.assertRaises(ValueError):
+            rules.normalize_application(body(centerLng="abc"))
+        with self.assertRaises(ValueError):
+            rules.normalize_application(body(centerLat="abc"))
+        with self.assertRaises(ValueError):
+            rules.normalize_application(body(altLower=-10))
+        with self.assertRaises(ValueError):
+            rules.normalize_application(body(formationCount=5001))
+
+    def test_self_intersecting_polygon_returns_level_not_exception(self):
+        bowtie = {"type": "Polygon", "coordinates": [[
+            [120.14, 30.24], [120.16, 30.26], [120.14, 30.26],
+            [120.16, 30.24], [120.14, 30.24],
+        ]]}
+        result = rules.precheck(body(geom=bowtie), context())
+        self.assertIn(result["overallLevel"], ("PASS", "WARN", "BLOCK"))
+        self.assertGreaterEqual(result["computed"]["areaM2"], 0)
+        self.assertEqual(len(result["findings"]), 6)
+
+    def test_overlong_time_window_is_accepted(self):
+        result = rules.precheck(body(
+            startTime="2027-01-01T00:00:00Z",
+            endTime="2027-03-01T00:00:00Z"),
+            context(now="2026-12-01T00:00:00Z"))
+        self.assertIn(result["overallLevel"], ("PASS", "WARN", "BLOCK"))
+        self.assertEqual(levels(result)["CMP-TIME-003"], "PASS")
+        self.assertGreater(result["computed"]["leadHours"], 24 * 30)
+
+    def test_utc_local_deadline_boundary(self):
+        deadline = rules.legal_deadline_for_start("2026-12-20T12:00:00+08:00")
+        self.assertEqual(deadline, "2026-12-19T04:00:00Z")
+        at_deadline = rules.precheck(body(), context(now=deadline))
+        # 恰好等于截止时刻不算「已过」，但提前量不足 7 天 → WARN
+        self.assertEqual(levels(at_deadline)["CMP-TIME-002"], "WARN")
+        self.assertNotIn("CMP-TIME-001", levels(at_deadline))
+        after = rules.precheck(body(), context(now="2026-12-19T04:00:01Z"))
+        self.assertEqual(levels(after)["CMP-TIME-001"], "BLOCK")
+
+    def test_missing_materials_block(self):
+        result = rules.precheck(body(materials=["M01"]),
+                                context(verifiedMaterialCodes=[]))
+        self.assertEqual(levels(result)["CMP-MAT-001"], "BLOCK")
+        self.assertIn("M02", result["findings"][4]["evidence"]["missing"])
+
+    def test_formation_count_boundaries(self):
+        at_limit = rules.precheck(body(formationCount=1500), context())
+        over_limit = rules.precheck(body(formationCount=1501), context())
+        self.assertEqual(levels(at_limit)["CMP-SCALE-002"], "PASS")
+        self.assertEqual(levels(over_limit)["CMP-SCALE-001"], "BLOCK")
+        with self.assertRaises(ValueError):
+            rules.normalize_application(body(formationCount=5001))
+
+
+class PrecheckApiBoundaryTests(TestCase):
+    """T-C06：接口层异常输入返回 400 / 明确判定，不出现未捕获 500。"""
+
+    def setUp(self):
+        self.client = APIClient()
+        self.user = get_user_model().objects.create_user(
+            username="boundary-tester", password="test-pass-123",
+            real_name="边界测试", role=get_user_model().Role.APPLICANT)
+        self.client.force_authenticate(user=self.user)
+
+    def test_invalid_payloads_return_400(self):
+        cases = [
+            body(geom={"type": "Polygon", "coordinates": []}),
+            body(geom={"type": "Point", "coordinates": [120.15, 30.25]}),
+            body(geom={"type": "Polygon", "coordinates": [
+                [[120.14, 30.24], [120.16, 30.24], [120.15, 30.26]]]}),
+            body(centerLng="abc"),
+            body(altLower=-10),
+            body(formationCount=5001),
+        ]
+        for payload in cases:
+            with self.subTest(payload=payload.get("formationCount")):
+                response = self.client.post("/api/precheck/", payload, format="json")
+                self.assertEqual(response.status_code, 400)
+
+    def test_self_intersecting_payload_returns_200(self):
+        bowtie = {"type": "Polygon", "coordinates": [[
+            [120.14, 30.24], [120.16, 30.26], [120.14, 30.26],
+            [120.16, 30.24], [120.14, 30.24],
+        ]]}
+        response = self.client.post("/api/precheck/", body(geom=bowtie), format="json")
+        self.assertEqual(response.status_code, 200)
+        self.assertIn(response.data["overallLevel"], ("PASS", "WARN", "BLOCK"))
