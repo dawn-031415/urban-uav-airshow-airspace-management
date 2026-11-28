@@ -96,10 +96,8 @@ class MaterialFile(models.Model):
 
     @property
     def url(self) -> str:
-        try:
-            return self.file.url
-        except ValueError:
-            return ""
+        """下载统一经 API 流式返回（B2-02），不暴露本地 media 路径或存储桶直链。"""
+        return f"/api/materials/{self.pk}/download/"
 
     def __str__(self):
         return f"{self.code} · {self.original_name}"

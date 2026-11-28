@@ -136,6 +136,39 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
+# 附件存储对象化（B2-02）：可切换 STORAGES。
+# - 默认 local：FileSystemStorage，DEBUG=1 本地上传下载行为不变。
+# - 生产 s3：django-storages 的 S3 后端兼容 MinIO/S3，凭据与端点全部读环境变量，
+#   代码里不写任何厂商密钥。下载统一经 API 流式返回，不暴露存储桶直链。
+STORAGE_BACKEND = os.environ.get("STORAGE_BACKEND", "local").strip().lower()
+if STORAGE_BACKEND == "s3":
+    STORAGES = {
+        "default": {
+            "BACKEND": "storages.backends.s3.S3Storage",
+            "OPTIONS": {
+                "bucket_name": os.environ.get("S3_BUCKET_NAME", ""),
+                "endpoint_url": os.environ.get("S3_ENDPOINT_URL", ""),
+                "access_key": os.environ.get("S3_ACCESS_KEY", ""),
+                "secret_key": os.environ.get("S3_SECRET_KEY", ""),
+                "region_name": os.environ.get("S3_REGION_NAME", "us-east-1"),
+                "default_acl": None,
+                "querystring_auth": False,  # 统一走 API 下载，不签发对象直链
+            },
+        },
+        "staticfiles": {
+            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+        },
+    }
+else:
+    STORAGES = {
+        "default": {
+            "BACKEND": "django.core.files.storage.FileSystemStorage",
+        },
+        "staticfiles": {
+            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+        },
+    }
+
 FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024  # 10MB
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 
