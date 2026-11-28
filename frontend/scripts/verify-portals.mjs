@@ -55,6 +55,14 @@ check('申请者门户是独立页面，导航不含内部视图', () => {
   for (const id of ['consolePanel', 'areaPanel', 'flowPanel', 'commandPanel']) {
     assert.equal(applicant.getElementById(id), null, `申请者门户不应出现 #${id}`);
   }
+  assert.ok(applicant.getElementById('apMap'), '申请者新建页应有飞行区域画板 #apMap');
+  for (const id of ['apBtnDraw', 'apBtnFinishDraw', 'apBtnClearRing',
+    'apBtnFitRing', 'apBtnApplyZone', 'apBtnPasteRing']) {
+    assert.ok(applicant.getElementById(id), `画板工具栏缺少 #${id}`);
+  }
+  const ring = applicant.getElementById('apRing');
+  assert.ok(ring?.closest('details'), '手动坐标 textarea 应收进折叠区');
+  assert.equal(ring.closest('details').open, false, '折叠区默认收起');
 });
 
 check('申请者门户没有任何审批 / 规则配置 / 指挥中心控件', () => {

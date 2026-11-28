@@ -169,9 +169,26 @@
             <input id="apStart" class="ap-input" type="datetime-local" required></label>
           <label class="ap-field"><span>结束时间 *</span>
             <input id="apEnd" class="ap-input" type="datetime-local" required></label>
-          <label class="ap-field ap-span-2"><span>飞行区域顶点（WGS84 [经度, 纬度]，JSON 数组）*</span>
-            <textarea id="apRing" class="ap-input ap-mono" rows="4" spellcheck="false"></textarea></label>
-          <div class="ap-span-2 ap-inline-note">可粘贴 GeoJSON Polygon / Feature，系统会提取第一个顶点环。</div>
+          <div class="ap-map-field ap-span-2">
+            <span>飞行区域选区（WGS84）*</span>
+            <div id="apMap" class="ap-map" aria-label="飞行区域选区画板"></div>
+            <div class="ap-map-toolbar" role="toolbar" aria-label="飞行区域选区工具">
+              <button type="button" id="apBtnDraw" class="ap-ghost">开始绘制</button>
+              <button type="button" id="apBtnFinishDraw" class="ap-ghost">结束绘制</button>
+              <button type="button" id="apBtnClearRing" class="ap-ghost">清空</button>
+              <button type="button" id="apBtnFitRing" class="ap-ghost">适应视野</button>
+              <select id="apZoneSelect" class="ap-ghost" aria-label="选择套用空域"></select>
+              <button type="button" id="apBtnApplyZone" class="ap-ghost">套用空域</button>
+              <button type="button" id="apBtnPasteRing" class="ap-ghost">粘贴坐标</button>
+            </div>
+            <div id="apMapStatus" class="ap-map-status" aria-live="polite">尚未选择飞行区域</div>
+            <details class="ap-advanced">
+              <summary>高级 / 手动输入坐标</summary>
+              <label class="ap-field"><span>飞行区域顶点（WGS84 [经度, 纬度]，JSON 数组）</span>
+                <textarea id="apRing" class="ap-input ap-mono" rows="4" spellcheck="false"></textarea></label>
+              <div class="ap-inline-note">可粘贴 GeoJSON Polygon / Feature，系统会提取第一个顶点环；点击「粘贴坐标」应用。</div>
+            </details>
+          </div>
         </div>
       </fieldset>
 

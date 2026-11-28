@@ -24,7 +24,7 @@ const applicationService = createApplicationService(client, config.apiBase);
 const complianceService = createComplianceService(client);
 
 const portal = mountApplicantPortal({
-  auth, applicationService, complianceService, config,
+  auth, client, applicationService, complianceService, config,
 });
 
 $('apBtnLogout')?.addEventListener('click', () => portal.onLogout());

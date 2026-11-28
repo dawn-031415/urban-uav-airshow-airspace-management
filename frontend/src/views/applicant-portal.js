@@ -7,10 +7,14 @@
  */
 import {
   STATUS, STATUS_META, defaultApplicationForm, toApplicationPayload,
-  validateApplicationForm, parseRingInput, normalizeConflicts, conflictFromError,
-  normalizePrecheck, availableActions, formatDateTime, formatRange, applicationSummary,
+  validateApplicationForm, parseRingInput, shrinkRing, normalizeConflicts,
+  conflictFromError, normalizePrecheck, availableActions, formatDateTime,
+  formatRange, applicationSummary,
 } from '../api/applications.js';
 import { normalizeComplianceResult, FINDING_LABEL } from '../api/compliance.js';
+import { initAdapter } from '../map/adapter.js';
+import { createAreaService } from '../api/areas.js';
+import { MAP_MODE, hasAmapCredentials } from '../config.js';
 
 const $ = id => document.getElementById(id);
 const PANELS = Object.freeze({
@@ -45,11 +49,20 @@ function statusPill(status) {
   return `<span class="ap-status ${esc(meta.tone)}">${esc(meta.label)}</span>`;
 }
 
-export function mountApplicantPortal({ auth, applicationService, complianceService, config }) {
+export function mountApplicantPortal({ auth, client, applicationService, complianceService, config }) {
   let me = null;
   let allApps = [];
   let editingId = null;
   let toastTimer = null;
+
+  // 选区画板状态：currentRing 是画板 / 提交 / 详情回读的单一数据源（WGS84）。
+  let adapter = null;
+  let currentRing = [];
+  let refAreas = [];
+  let mapMode = MAP_MODE;
+  let pickerReady = false;
+  let mapInitializing = false;
+  const areaSvc = createAreaService(client, config.apiBase);
 
   function setStatus(text, kind = '') {
     const bar = $('apStatusBar');
@@ -67,6 +80,90 @@ export function mountApplicantPortal({ auth, applicationService, complianceServi
     toastTimer = setTimeout(() => { node.hidden = true; }, 3800);
   }
 
+  function setMapStatus(text, kind = '') {
+    const el = $('apMapStatus');
+    if (el) {
+      el.textContent = text;
+      el.className = `ap-map-status ${kind}`.trim();
+    }
+    if (text) setStatus(text, kind);
+  }
+
+  function renderMap() {
+    if (!adapter) return;
+    const layers = [...refAreas];
+    if (currentRing.length) {
+      layers.push({
+        key: 'draft', kind: 'zone', ring: currentRing,
+        attrs: { name: '当前飞行区域' },
+      });
+    }
+    adapter.render(layers, currentRing.length ? 'draft' : '');
+  }
+
+  function applyRing(ring, source) {
+    currentRing = Array.isArray(ring)
+      ? ring.map(p => [Number(p[0]), Number(p[1])])
+      : [];
+    const box = $('apRing');
+    if (box) box.value = JSON.stringify(currentRing, null, 1);
+    renderMap();
+    setMapStatus(`已${source}：${currentRing.length} 个顶点（WGS84）`);
+  }
+
+  function populateZoneSelect() {
+    const select = $('apZoneSelect');
+    if (!select) return;
+    const zones = refAreas.filter(a => a.kind === 'zone');
+    select.innerHTML = zones.length
+      ? zones.map((z, i) => `<option value="${i}">${esc(z.attrs.name || z.attrs.code || `空域 ${i + 1}`)}</option>`).join('')
+      : '<option value="">暂无可申请空域</option>';
+  }
+
+  async function loadReferenceLayers() {
+    try {
+      refAreas = await areaSvc.listAll();
+      populateZoneSelect();
+      renderMap();
+    } catch (err) {
+      setMapStatus(`参考图层加载失败：${err.message}`, 'error');
+    }
+  }
+
+  async function ensureMapReady() {
+    if (pickerReady || mapInitializing) return;
+    mapInitializing = true;
+    try {
+      const result = await initAdapter({
+        mode: MAP_MODE,
+        container: $('apMap'),
+        center: config.mapCenter,
+        span: config.mapSpan,
+        credentials: {
+          key: config.amapKey, securityCode: config.amapSecurityCode,
+        },
+        callbacks: {
+          onDraw: ring => applyRing(ring, '绘制'),
+          onPathChange: (_key, ring) => applyRing(ring, '调整'),
+          onError: msg => setMapStatus(msg, 'error'),
+        },
+      });
+      adapter = result.adapter;
+      mapMode = result.mode;
+      await loadReferenceLayers();
+      pickerReady = true;
+      const modeText = mapMode === 'amap'
+        ? '高德地图 JS API 2.0' : '无底图坐标画板（降级）';
+      setMapStatus(result.fallbackReason
+        ? `${modeText}：${result.fallbackReason}`
+        : `${modeText}已就绪${hasAmapCredentials() ? '（Key 已配置）' : ''}`);
+    } catch (err) {
+      setMapStatus(`选区画板初始化失败：${err.message}`, 'error');
+    } finally {
+      mapInitializing = false;
+    }
+  }
+
   function setView(name) {
     const view = PANELS[name] ? name : 'mine';
     for (const [key, id] of Object.entries(PANELS)) {
@@ -79,7 +176,10 @@ export function mountApplicantPortal({ auth, applicationService, complianceServi
       if (on) tab.setAttribute('aria-current', 'page');
       else tab.removeAttribute('aria-current');
     });
-    if (view === 'new' && !editingId) resetForm();
+    if (view === 'new') {
+      if (!editingId) resetForm();
+      ensureMapReady();
+    }
     setStatus({
       mine: '我的申请：查看进度、批复意见与后续操作',
       new: '新建申请：填写 → 预检 → 保存草稿 / 提交受理',
@@ -116,7 +216,15 @@ export function mountApplicantPortal({ auth, applicationService, complianceServi
     $('apDroneTotal').value = model.droneTotal ?? 8;
     $('apAudience').value = model.expectedAudience ?? 0;
     $('apNight').checked = Boolean(model.isNight);
-    $('apRing').value = JSON.stringify(model.ring || [], null, 1);
+    currentRing = Array.isArray(model.ring)
+      ? model.ring.map(p => [Number(p[0]), Number(p[1])])
+      : [];
+    $('apRing').value = JSON.stringify(currentRing, null, 1);
+    renderMap();
+    if (pickerReady) {
+      setMapStatus(currentRing.length
+        ? `已载入 ${currentRing.length} 个顶点（WGS84）` : '尚未选择飞行区域');
+    }
     const drone = (model.drones || [])[0] || {};
     $('apDroneModel').value = drone.model_name || '';
     $('apDroneQty').value = drone.quantity ?? 8;
@@ -135,9 +243,8 @@ export function mountApplicantPortal({ auth, applicationService, complianceServi
   }
 
   function collectForm() {
-    let ring;
-    try { ring = parseRingInput($('apRing').value); }
-    catch (err) { throw new Error(`飞行区域格式错误：${err.message}`); }
+    // 画板 / 套用 / 粘贴 / 手动输入都先归一到 currentRing，避免提交时再读旧 textarea。
+    const ring = currentRing;
     const form = {
       title: $('apTitle').value.trim(),
       purpose: $('apPurpose').value,
@@ -532,6 +639,51 @@ export function mountApplicantPortal({ auth, applicationService, complianceServi
       if (btn) runListAction(btn.dataset.action, Number(btn.dataset.id));
     });
 
+    /* ---------- 飞行区域选区画板 ---------- */
+
+    $('apRing')?.addEventListener('change', () => {
+      const text = $('apRing').value.trim();
+      if (!text) { applyRing([], '清空'); return; }
+      try { applyRing(parseRingInput(text), '手动输入'); }
+      catch (err) { setMapStatus(`手动坐标无效：${err.message}`, 'error'); }
+    });
+
+    $('apBtnDraw')?.addEventListener('click', () => {
+      ensureMapReady().then(() => {
+        if (!adapter) return;
+        adapter.startDraw();
+        setMapStatus('逐点单击绘制飞行区域，双击 / 右键 / 再次点击「结束绘制」完成');
+      });
+    });
+    $('apBtnFinishDraw')?.addEventListener('click', () => adapter?.finishDraw());
+    $('apBtnClearRing')?.addEventListener('click', () => {
+      applyRing([], '清空');
+      $('apRing').value = '[]';
+    });
+    $('apBtnFitRing')?.addEventListener('click', () => adapter?.fitView());
+    $('apBtnApplyZone')?.addEventListener('click', () => {
+      const select = $('apZoneSelect');
+      const zones = refAreas.filter(a => a.kind === 'zone');
+      const zone = zones[Number(select?.value)];
+      if (!zone) { setMapStatus('请先选择一个可申请空域', 'error'); return; }
+      applyRing(shrinkRing(zone.ring), `套用「${zone.attrs.name || zone.attrs.code || '空域'}」`);
+    });
+    $('apBtnPasteRing')?.addEventListener('click', () => {
+      const details = $('apRing')?.closest('details');
+      const text = $('apRing')?.value.trim();
+      if (!text) {
+        if (details) details.open = true;
+        $('apRing')?.focus();
+        setMapStatus('请在手动输入区粘贴坐标，然后再次点击「粘贴坐标」应用');
+        return;
+      }
+      try { applyRing(parseRingInput(text), '粘贴坐标'); }
+      catch (err) {
+        if (details) details.open = true;
+        setMapStatus(`坐标解析失败：${err.message}`, 'error');
+      }
+    });
+
     $('apBtnPrecheckForm').addEventListener('click', () => {
       try { runPrecheck(collectForm()); }
       catch (err) { setStatus(err.message, 'error'); notify(err.message); }
@@ -615,6 +767,12 @@ export function mountApplicantPortal({ auth, applicationService, complianceServi
       me = null;
       allApps = [];
       editingId = null;
+      adapter?.destroy();
+      adapter = null;
+      pickerReady = false;
+      mapInitializing = false;
+      refAreas = [];
+      currentRing = [];
       $('apDetail').hidden = true;
       showLogin();
       setStatus('已退出登录');
