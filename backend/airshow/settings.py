@@ -25,7 +25,16 @@ elif not SECRET_KEY or SECRET_KEY.upper().startswith(("REPLACE_WITH", "CHANGE_ME
         "DJANGO_SECRET_KEY 未设置或仍为占位符：生产环境（DJANGO_DEBUG=0）必须配置强随机密钥。"
     )
 
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "0.0.0.0", "*"] if DEBUG else []
+# 生产化 P2（B2-01）：开发环境保持宽松；生产（DEBUG=0）必须从 DJANGO_ALLOWED_HOSTS
+# （逗号分隔）注入主机名，缺省为空列表会在请求时返回 400 DisallowedHost。
+if DEBUG:
+    ALLOWED_HOSTS = ["localhost", "127.0.0.1", "0.0.0.0", "*"]
+else:
+    ALLOWED_HOSTS = [
+        host.strip()
+        for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(",")
+        if host.strip()
+    ]
 
 
 # Application definition

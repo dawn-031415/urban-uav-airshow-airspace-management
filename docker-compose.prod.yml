@@ -1,0 +1,88 @@
+# 生产化 compose（B2-01）
+#
+# 用法：
+#   1) cp backend/.env.example backend/.env，填入强随机 DJANGO_SECRET_KEY、
+#      DJANGO_ALLOWED_HOSTS（逗号分隔，禁止 *）与真实 DB_PASSWORD；
+#   2) docker compose -f docker-compose.prod.yml config        # 只校验，不启动
+#   3) docker compose -f docker-compose.prod.yml up -d --build # 启动生产栈
+#
+# 约定：
+#   - backend 只 expose 8000，不对外映射端口；外部流量经 nginx 反代；
+#   - gunicorn 替代 runserver；collectstatic 产物由命名卷共享给 nginx；
+#   - TLS 证书放 nginx/certs/（已 gitignore），路径由环境变量占位，
+#     配置里不写死域名、不写私钥（证书由运维/用户提供，B 不生成不提交）。
+
+services:
+  postgis:
+    image: postgis/postgis:15-3.3
+    container_name: drone_postgis_prod
+    environment:
+      POSTGRES_DB: ${DB_NAME:-work_db}
+      POSTGRES_USER: ${DB_USER:-gaussdb}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-REPLACE_WITH_DB_PASSWORD}
+    volumes:
+      - pg_data_prod:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-gaussdb} -d ${DB_NAME:-work_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      args:
+        BASE_IMAGE: docker.1ms.run/library/python:3.12-slim
+        DEBIAN_MIRROR: mirrors.aliyun.com
+        PIP_INDEX_URL: https://mirrors.aliyun.com/pypi/simple
+    container_name: drone_backend_prod
+    # collectstatic 先产出静态文件，再由 gunicorn 提供服务；超时/优雅退出按提案 §2。
+    command: >
+      sh -c "python manage.py collectstatic --noinput &&
+             gunicorn airshow.wsgi:application --bind 0.0.0.0:8000
+             --workers 2 --timeout 60 --graceful-timeout 30"
+    env_file:
+      - path: backend/.env
+        required: false
+    environment:
+      DJANGO_DEBUG: "0"
+      DB_HOST: postgis
+      DB_PORT: "5432"
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:-REPLACE_WITH_A_STRONG_RANDOM_SECRET}
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
+    volumes:
+      - static_data:/app/staticfiles
+      - media_data:/app/media
+    expose:
+      - "8000"
+    depends_on:
+      postgis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: drone_nginx_prod
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./nginx/certs:/etc/nginx/certs:ro
+      - static_data:/usr/share/nginx/html:ro
+      - media_data:/usr/share/nginx/media:ro
+    environment:
+      # 只替换 TLS_ 前缀变量，保留 $host / $uri 等 nginx 原生变量。
+      NGINX_ENVSUBST_FILTER: TLS_
+      TLS_SERVER_NAME: ${TLS_SERVER_NAME:-localhost}
+      TLS_CERT_PATH: /etc/nginx/certs/fullchain.pem
+      TLS_KEY_PATH: /etc/nginx/certs/privkey.pem
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  pg_data_prod:
+  static_data:
+  media_data:
