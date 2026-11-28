@@ -54,7 +54,7 @@ drone-airspace-system/
 │   ├── src/map/                 # 高德地图 / 无底图画板双适配器 + 飞行区域选区画板
 │   ├── src/views/               # 登录、工作台、申请流程、运行概览、指挥中心
 │   ├── src/console.css          # 概览 / 预审报告 / 指挥大屏样式
-│   ├── tests/ scripts/          # 33 项单测 + HTTP / UI / 主流程 / 四视图浏览器回归
+│   ├── tests/ scripts/          # 51 项单测 + HTTP / UI / 主流程 / 四视图浏览器回归
 │   └── legacy/                  # 归档的单文件原型（仅供参考）
 ├── docker-compose.yml           # postgis + backend 两个服务
 ├── start-db.bat                 # 数据库一键启动（Windows）
@@ -278,12 +278,14 @@ cd frontend
 npm install
 npm run dev                  # http://127.0.0.1:5173/，/api 由 Vite 代理到 8000
 npm start                    # 同上，但启动后自动打开浏览器
-npm test                     # 33 项单测
+npm test                     # 51 项单测
 npm run verify:closure       # 32 项真实 HTTP 闭环
 npm run verify:ui            # 18 项 jsdom UI 交互闭环
 npm run verify:flow          # 20 项主流程 UI 闭环（内存后端，不写库）
 npm run verify:boot          # 8 项启动方式浏览器回归（file:// 兜底、自动跳转、登录后启动）
-npm run verify:console       # 12 项四视图浏览器回归 + 实拍预览（需后端）
+npm run verify:console       # 18 项四视图浏览器回归 + 实拍预览（需后端）
+npm run verify:portals       # 10 项双门户结构与管理员权限（需后端）
+npm run verify:approval      # 6 项管理员批复 E2E（需后端；会留 1 份演示申请，测后清理）
 npm run capture:flow         # Edge headless 实拍界面预览（需 dev server + 后端）
 ```
 

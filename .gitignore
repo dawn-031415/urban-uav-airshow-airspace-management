@@ -38,4 +38,8 @@ dist/
 # ---- 本地产物 / 工具数据 ----
 /output/*
 !/output/四人开发/
+# 交付构建脚本入库（可复现交付包），产物 zip / 接手说明仍排除
+!/output/团队交付/
+/output/团队交付/*
+!/output/团队交付/_build_delivery.py
 /.workbuddy/
