@@ -27,31 +27,36 @@
 | FR-014 | 地形高程样本 | M06 | `backend/compliance/models.py` TerrainSample；`backend/compliance/views.py` TerrainSampleViewSet/estimate；`backend/compliance/services.py` estimate_terrain | `verify_reference`、`test compliance` | 已覆盖 | — | — |
 | FR-015 | 站内通知与 mark-read | M06 | `backend/compliance/models.py` Notification/notify；`backend/compliance/views.py` mark_read/mark_all_read | `verify_reference` | 已覆盖 | — | — |
 | FR-016 | 待审核队列 | M07 | `backend/applications/views.py` review_queue；`frontend/src/views/flow.js` refreshQueue/renderQueue | `verify_api`、`test applications`、`verify:flow`、`verify:portals`、`verify:console`、`verify:approval` | 已覆盖 | — | — |
-| FR-017 | 审核四种决定 | M07 | `backend/applications/views.py` approve/approve_with_conditions/reject/return_for_supplement；`backend/applications/services/transition.py` REVIEW_ACTION | `verify_api`、`verify_demo`、`test applications`、`verify:flow` | **待补** | 批复/驳回有执行断言；**附条件批复、退回补充仅 `verify:portals` 做 DOM 存在性检查，无执行断言** | B |
-| FR-018 | 申请附件上传 | M07 | `backend/applications/views.py` add_attachment；`backend/applications/models.py` Attachment；`frontend/src/views/flow.js` btnUpload | 无 | **待补** | 13 条命令中无有效断言；`verify:flow` 的 mock 路由未被任何 check 触发 | B |
+| FR-017 | 审核四种决定 | M07 | `backend/applications/views.py` approve/approve_with_conditions/reject/return_for_supplement；`backend/applications/services/transition.py` REVIEW_ACTION | `test applications`（B 分支 `applications/tests.py`）、`verify_api` | **已覆盖** | B 分支补四决定与 409 重复审核执行断言（GAP-01 已核销） | B |
+| FR-018 | 申请附件上传 | M07 | `backend/applications/views.py` add_attachment；`backend/applications/models.py` Attachment；`frontend/src/views/flow.js` btnUpload | `test applications`（B 分支 `applications/tests.py:518`） | **已覆盖** | B 分支补上传 201/持久化 + 校验断言（GAP-02 已核销） | B |
 | FR-019 | 流程记录与操作日志 | M07 | `backend/applications/models.py` ReviewRecord；`backend/audit/models.py` OperationLog；`backend/audit/services.py` log_action；`backend/audit/middleware.py` | `verify_api`、`verify_demo`、`test applications`、`verify:flow` | 已覆盖 | — | — |
 | FR-020 | 运行概览 KPI | M08 | `backend/compliance/services.py` dashboard_stats；`backend/compliance/views.py` DashboardView；`frontend/src/views/console.js` renderKpis | `verify_reference`、`verify:console` | 已覆盖 | — | — |
-| FR-021 | 趋势与空域利用率 | M08 | `backend/compliance/services.py` analytics；`backend/compliance/views.py` AnalyticsView；`frontend/src/views/console.js` renderTrend/renderZones | `verify_reference` | **待补** | 7 日趋势与热力图有断言；**`airspaceUtilization` 字段未被断言检查** | C |
+| FR-021 | 趋势与空域利用率 | M08 | `backend/compliance/services.py` analytics；`backend/compliance/views.py` AnalyticsView；`frontend/src/views/console.js` renderTrend/renderZones | `verify_reference`（C 分支 `verify_reference.py:176`） | **已覆盖** | C 分支补 `airspaceUtilization` 字段独立断言（GAP-03 已核销） | C |
 | FR-022 | 指挥中心大屏 | M09 | `backend/compliance/views.py` CommandCenterView；`backend/compliance/services.py` flight_markers；`frontend/src/views/command.js` drawGrid | `verify_reference`、`verify:console` | 已覆盖 | — | — |
 | FR-023 | 独立合规预审报告页 | M09 | `frontend/src/views/console.js` renderPrecheckReport；`frontend/src/views/applicant-portal.js` renderReport；后端 PrecheckView | `verify:console` | 已覆盖 | — | — |
 | FR-024 | 四视图框架与 JWT 会话 | M10 | `frontend/src/main.js` VIEWS/PANEL_IDS/setView；`frontend/src/api/http.js` Bearer/401 refresh；`frontend/src/roles.js` | `verify:portals`、`verify:console`、`npm test`、`verify:boot` | 已覆盖 | — | — |
-| FR-025 | 双模式地图适配 | M10 | `frontend/src/map/adapter.js` initAdapter；`frontend/src/map/amap.js`；`frontend/src/map/grid.js`；`frontend/src/geo/coord.js` gcj02ToWgs84 | `npm test`、`verify:ui`、`verify:console` | **待补** | GCJ-02→WGS84 与无 Key 降级有断言；**高德 Key 模式无真实断言（仓库不含有效 Key）** | D |
+| FR-025 | 双模式地图适配 | M10 | `frontend/src/map/adapter.js` initAdapter；`frontend/src/map/amap.js`；`frontend/src/map/grid.js`；`frontend/src/geo/coord.js` gcj02ToWgs84 | `npm test`（D 分支 `boundary.test.js:194` mock adapter） | **已覆盖** | D 分支用 mock adapter 补 amap/grid 模式切换断言（GAP-04 已核销） | D |
 | FR-026 | 区域登记选区画板 | M10 | `frontend/src/map/area-picker.js`；`frontend/src/views/flow.js` createAreaPicker；`frontend/src/api/applications.js` parseRingInput | `npm test`、`test applications`、`verify:closure`、`verify:ui` | 已覆盖 | — | — |
 
-**统计**：已覆盖 22 条 / 待补 4 条 / 范围外 0 条；26 条均有明确代码落点。
+**统计**：已覆盖 26 条 / 待补 0 条 / 范围外 0 条；26 条均有明确代码落点。
+> 2026-11-28 更新：原 4 条待补（FR-017/018/021/025）已由 B/C/D 分支补测核销，详见第 2 节缺口清单。
 
 ---
 
-## 2. 待补项清单（S2 对齐会交 B/C/D）
+## 2. FR 缺口清单（原待补项，已全部核销）
 
-| 编号 | FR | 缺口 | 建议补测方式 | 责任人 | 补测命令归属 |
+| 编号 | FR | 原缺口 | 补测方式（已执行） | 责任人 | 核销状态 |
 |---|---|---|---|---|---|
-| GAP-01 | FR-017 | 附条件批复、退回补充无执行断言 | 在 `verify_api` 或 `applications/tests.py` 增加 `approve-with-conditions`、`return` 的状态迁移与 `conditions_json` / `ReviewRecord` 落库断言 | B | B |
-| GAP-02 | FR-018 | 附件上传无任何有效断言 | 在 `verify_api` 增加 multipart 上传 201、>10MB 400、非草稿 409 的断言；纯函数层可补 `npm test` | B | B |
-| GAP-03 | FR-021 | `airspaceUtilization` 无独立断言 | 在 `verify_reference` 的 `/api/analytics/` 断言中加入 `airspaceUtilization` 字段与数值范围检查 | C | C |
-| GAP-04 | FR-025 | 高德 Key 模式无真实断言 | 在无有效 Key 的前提下用 mock adapter 做模式切换断言，或在确认后标「范围外（环境受限）」 | D | D |
+| GAP-01 | FR-017 | 附条件批复、退回补充无执行断言 | B 在 `applications/tests.py` 补四决定与 409 重复审核断言 | B | ✅ 已核销 |
+| GAP-02 | FR-018 | 附件上传无任何有效断言 | B 在 `applications/tests.py:518` 补上传 201/持久化 + 校验断言 | B | ✅ 已核销 |
+| GAP-03 | FR-021 | `airspaceUtilization` 无独立断言 | C 在 `verify_reference.py:176` 补字段独立断言 | C | ✅ 已核销 |
+| GAP-04 | FR-025 | 高德 Key 模式无真实断言 | D 在 `boundary.test.js:194` 用 mock adapter 补模式切换断言 | D | ✅ 已核销 |
 
-> 责任人已按逐条确认结果回填：GAP-01 / GAP-02 → B，GAP-03 → C，GAP-04 → D；责任人只表示认领，补测代码仍归其独占目录。
+> 责任人已按逐条确认结果回填：GAP-01 / GAP-02 → B，GAP-03 → C，GAP-04 → D。
+> **2026-11-28 核销状态：4 项全部完成** —— B 在 `feature/B-contract-params` 补四决定与附件上传断言；
+> C 在 `feature/C-setup` 的 `verify_reference.py:176` 补 `airspaceUtilization` 独立断言；
+> D 在 `feature/D-frontend-baseline` 的 `boundary.test.js:194` 用 mock adapter 补双模式切换断言。
+> 补测代码均在各自独占目录；G5 需在集成分支复测确认全绿。
 
 ---
 
