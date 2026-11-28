@@ -36,5 +36,6 @@ dist/
 .vite/
 
 # ---- 本地产物 / 工具数据 ----
-/output/
+/output/*
+!/output/四人开发/
 /.workbuddy/
