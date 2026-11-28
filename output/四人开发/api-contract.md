@@ -1,8 +1,14 @@
-# 接口契约骨架（内部执行 · V0.1）
+# 接口契约（内部执行 · V0.9 部分评审）
 
-> T-A02 产出。输入：`backend/airshow/urls.py`、README「REST 接口」端点表、`00_阶段计划与红线.md`。
-> 本版只建骨架：逐条登记 method / path / 权限 / 成功码 / 错误码；**入参、出参统一留 TODO(B) 或 TODO(C)**，由 B/C 在 S2 填实，A 不代填业务字段。
+> T-A02 骨架 + T-A04 部分评审产出。输入：`backend/airshow/urls.py`、README「REST 接口」端点表、
+> `00_阶段计划与红线.md`、C 的 `真源对照表.md`（T-C02）。
+> 逐条登记 method / path / 权限 / 成功码 / 错误码。**入参、出参仍为 TODO(B)/TODO(C)**：
+> C 侧（M04/05/06/08/09）判定口径已由 T-C02 真源对照表确认并入第 5 节；B 侧（M01/02/03/07）
+> 的 T-B04 尚未交付，相关入出参待补，这是 G2 的阻塞项，详见「契约变更记录.md」。
 > 口径：以 `urls.py` 注册数为准（3 auth + 5 APIView + 8 router = 16 条），另附 README 30 行端点映射，二者不冲突、无虚构端点。
+>
+> 版本沿革：V0.1（T-A02 骨架）→ V0.9（T-A04 部分评审，并入 C 真源对照、状态码语义核对、409 detail 实测）；
+> V1.0 待 B 交 T-B04、G4 通过后由 T-A08 定稿。
 
 ---
 
@@ -84,4 +90,57 @@
 |---|---|
 | README 端点表 30 行 vs `urls.py` 16 条注册 | 30 行是 16 条注册（含 `@action` 子动作）的展开，未发现虚构端点；本文件两表一一映射 |
 | 与 README 条数差异 | 无；T-A02 只建骨架，不修改 README 与业务代码 |
-| 状态码口径 | 本版按 README 与 view 行为登记常见码；V0.9 由 A 在 T-A04 与 B/C 统一（重点核对 409 阻断、400 opinion 必填） |
+| 状态码口径 | V0.9 已核对完毕，见第 5.1 节；409 覆盖阻断级冲突、非法状态迁移、重复审核三类 |
+| C 真源对照 | V0.9 已并入第 5.2 节（来源：`真源对照表.md` / T-C02） |
+| B 侧入出参 | **未并入**，T-B04 未交付，G2 阻塞项；V1.0 前必须补齐 |
+
+---
+
+## 5. V0.9 评审并入（T-A04，2026-11-28）
+
+### 5.1 状态码语义核对（步骤 1 / 2）
+
+| 码 | 语义（统一口径） | 覆盖场景 / 证据 |
+|---|---|---|
+| 200 | 读操作与幂等动作成功 | GET 列表/详情、`submit`、各 `@action` |
+| 201 | 新建资源成功 | 草稿创建、附件上传（E16）、配置/材料/地形新增 |
+| 400 | 请求体校验失败 | 缺 `opinion`（approve/reject/附条件/退回）、非法时间、几何格式错误（实测：缺 organizer → 400「组织单位至少 2 个字符」） |
+| 401 | 未认证 / token 失效 | 全部需登录端点 |
+| 403 | 已认证无权限 | 非审核员写、非本人操作 |
+| 404 | 资源不存在 | `{id}` 未命中 |
+| 409 | 业务状态/规则冲突，不落库 | ①阻断级合规/冲突（CMP-*、C-01/02/05）；②非法状态迁移；③重复审核。**实测**见下 |
+
+**409 detail 实测**（步骤 2，curl 提交命中禁飞区的载荷到 `POST /api/precheck/`）：
+- 载荷：`geom` 用 GeoJSON Polygon（字段是 `geom` 或 `flight_area`，后者须为 GeoJSON 对象；传 WKT 字符串会 500）、
+  必填 `organizer` / `title` / `start_time` / `end_time`。
+- 返回：`overallLevel=BLOCK`、`hasBlock=true`、`hasWarn=true`、`findings` 6 条。
+- 阻断级 finding 结构（判定明细，即 409 响应体的 detail 依据）：
+  `{"ruleId":"CMP-ZONE-002","category":"zone","level":"BLOCK","title":"申请区域涉及禁飞空域",
+  "legalBasis":"无人驾驶航空器飞行管理暂行条例·管制空域","advice":"禁止在「演示机场净空保护区」内开展表演活动。",
+  "evidence":{"zoneCode":"NF-0001","zoneName":"演示机场净空保护区"}}`
+- 结论：409 的 detail 内含 `ruleId` + `evidence` 判定明细，**符合任务卡预期**「返回含 C-01 等判定明细」的语义
+  （合规侧为 `CMP-ZONE-002`，空间冲突侧为 `C-01~C-08`，同一 detail 结构）。
+
+> 契约字段口径提示（实测更正）：独立预审 `POST /api/precheck/` 的几何字段名为 `geom`（GeoJSON Polygon/MultiPolygon），
+> 非 WKT；`flight_area` 兼容别名但同样要求 GeoJSON 对象。E23 入参 TODO(C) 填写时需按此写，避免踩坑。
+
+### 5.2 C 侧判定真源并入（来源：T-C02 `真源对照表.md`）
+
+| 核对项 | 结论 | 契约影响端点 |
+|---|---|---|
+| CMP-* 合规判定唯一真源 | `backend/compliance/rules.py` 的 `precheck()`，无第二套入口 | E19 / E23 / E11（提交）出参判定明细 |
+| 空间冲突判定真源 | `backend/applications/services/conflict.py` 的 `check_conflicts()`（C-01~C-08） | E10 conflicts / E11 submit 409 detail |
+| 旧 `applications/services/precheck.py:run()` | 仍存在但无调用方，未进主流程；按红线不删不改 | 无（历史遗留，不影响契约） |
+| `/api/rules/` 含 `textGap` | 成立（中文文案缺口以 `REFERENCE_TEXT_GAP` 标注，不冒充原文） | E22 出参含 `textGap` 字段 |
+| 规则目录条数 | 16 条（CMP-ZONE-001 ~ CMP-UAV-001） | E22 出参 ruleCatalog |
+| 运行时配置覆盖链 | `RuntimeSetting` → `runtime_config()` → `build_context()` → `rules.precheck()` 正常 | E27 配置覆盖影响 E19/E23 判定 |
+| 阈值 | `DEFAULT_CONFIG` 12 键，以代码为准（如 highRiskThreshold=70、mediumRiskThreshold=45、materialLimitMb=20） | E22 / E27 |
+
+> C 侧入出参（E04~E08、E10、E19、E22~E30 中归属 C 的部分）仍标 TODO(C) 属**字段明细**未填；
+> 本节点确认的是**判定口径与真源**，不代 C 填字段定义。C 的 T-C02 DoD 已达成（见其对照表第 5 节）。
+
+### 5.3 待补（G2 阻塞项）
+
+- **B / T-B04**：R01~R03、R09~R12 的入参与出参全部待填；状态迁移与权限口径待 B 确认。
+- **B / T-B06**：四种审核决定的执行断言（FR-017 GAP-01）缺失。
+- V1.0 定稿条件：B 交齐入出参 + G4 通过 → T-A08 执行。
