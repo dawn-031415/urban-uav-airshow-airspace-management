@@ -172,6 +172,21 @@ class Command(BaseCommand):
         self._expect("7 日趋势与热力图",
                      len(analytics.get("trend", [])) == 7
                      and len(analytics.get("heatmap", [])) == 7)
+        # FR-021 / GAP-03：空域利用率必须独立断言，不能只靠前端展示
+        utilization = analytics.get("airspaceUtilization")
+        self._expect(
+            "FR-021 空域利用率字段与计算一致",
+            isinstance(utilization, list) and len(utilization) >= 1
+            and all(
+                {"code", "name", "used", "capacity", "percent"} <= set(row)
+                and isinstance(row["used"], int)
+                and isinstance(row["capacity"], int)
+                and isinstance(row["percent"], int)
+                and 0 <= row["percent"] <= 100
+                and row["percent"] == min(
+                    100, round(row["used"] / max(1, row["capacity"]) * 100))
+                for row in utilization),
+            f"实际 {str(utilization)[:160]}")
         command = self._get("/api/command-center/").json()
         self._expect("指挥中心聚合数据",
                      "markers" in command and "tasks" in command
