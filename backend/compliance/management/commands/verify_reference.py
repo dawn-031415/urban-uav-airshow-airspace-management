@@ -17,7 +17,7 @@ from django.utils import timezone
 
 from accounts.models import User
 from applications.models import FlightApplication
-from compliance.rules import DEFAULT_CONFIG
+from compliance.rules import DEFAULT_CONFIG, normalize_application, risk_score
 
 BASE_LON, BASE_LAT = 120.1500, 30.2500
 NO_FLY_LON, NO_FLY_LAT = 120.1800, 30.2950
@@ -141,6 +141,49 @@ class Command(BaseCommand):
                      "capacity" in pre.get("slot", {}))
         self._expect("综合结论可读",
                      pre.get("overallLevel") in ("PASS", "WARN", "BLOCK"))
+
+        # ---- B2-03 边界场景进入命令行验收 ----
+        multi_geom = {"type": "MultiPolygon", "coordinates": [
+            [_box(BASE_LON, BASE_LAT, 0.002)["coordinates"][0][0]],
+            [_box(BASE_LON + 0.01, BASE_LAT + 0.01,
+                  0.002)["coordinates"][0][0]],
+        ]}
+        multi_resp = self._post("/api/precheck/",
+                                _reference_body(geom=multi_geom))
+        multi = multi_resp.json() if multi_resp.status_code == 200 else {}
+        self._expect("MultiPolygon 区域预审可判定",
+                     multi_resp.status_code == 200
+                     and multi.get("computed", {}).get("areaM2", 0) > 100_000,
+                     f"实际 {multi_resp.status_code}")
+        base_body = _reference_body()
+        self._expect("时间倒置返回 400",
+                     self._post("/api/precheck/",
+                                {**base_body,
+                                 "endTime": base_body["startTime"]}).status_code == 400)
+        self._expect("缺组织单位返回 400",
+                     self._post("/api/precheck/",
+                                {**base_body, "organizer": ""}).status_code == 400)
+        high = self._post("/api/precheck/", _reference_body(
+            altLower=90, altUpper=120,
+            materials=[f"M{i:02d}" for i in range(1, 10)]))
+        high_codes = {f["ruleId"]: f["level"]
+                      for f in high.json().get("findings", [])}
+        self._expect("120 米真高触发 CMP-ALT-002 WARN",
+                     high_codes.get("CMP-ALT-002") == "WARN")
+        # T-C07 推荐方案 B：判定仍按现行 75/55/30 硬编码。
+        for overrides, strictness, expected_score, expected_level in (
+            ({"formationCount": 1, "expectedAudience": 5500, "isNight": True},
+             5, 30, "MEDIUM"),
+            ({"formationCount": 108, "expectedAudience": 25000, "isNight": True},
+             5, 55, "HIGH"),
+            ({"formationCount": 832, "expectedAudience": 25000, "isNight": True},
+             5, 75, "CRITICAL"),
+        ):
+            risk = risk_score(normalize_application(
+                {**base_body, **overrides}), {"strictness": strictness})
+            self._expect(f"风险阈值边界 score={expected_score}",
+                         risk["score"] == expected_score
+                         and risk["level"] == expected_level)
 
         # ---- 阻断分支 ----
         no_fly = self._post("/api/precheck/", _reference_body(
