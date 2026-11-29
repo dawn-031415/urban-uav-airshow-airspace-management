@@ -589,3 +589,116 @@ class ReviewDecisionAndAttachmentTests(APITestCase):
         # 列表 queryset 已按申请人过滤，他人草稿不可见（404 而非 403）
         self.assertEqual(resp.status_code, 404)
         self.assertEqual(Attachment.objects.filter(application_id=pk).count(), 0)
+
+
+class AttachmentDownloadTests(APITestCase):
+    """B-R01：附件 API 流式下载（与 material 同口径）。"""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.applicant = User.objects.create_user(
+            username="dl_applicant", password="app123456",
+            real_name="下载申请者", role=User.Role.APPLICANT,
+            user_type=User.UserType.PERSONAL)
+        cls.other = User.objects.create_user(
+            username="dl_other", password="app123456",
+            real_name="其他申请者", role=User.Role.APPLICANT,
+            user_type=User.UserType.PERSONAL, phone="13900000019")
+        cls.reviewer = User.objects.create_user(
+            username="dl_reviewer", password="rev123456",
+            real_name="下载审核员", role=User.Role.REVIEWER,
+            user_type=User.UserType.ORGANIZATION,
+            org_name="演示空域管理机构", phone="13900000018")
+        AirspaceZone.objects.create(
+            code="DL-ZONE-A", name="下载测试可申请区",
+            zone_type=AirspaceZone.ZoneType.FREE,
+            boundary=_square(BASE_LON, BASE_LAT, 0.030, 0.030),
+            min_altitude_m=0, max_altitude_m=120, is_active=True)
+
+    def _auth(self, username, password):
+        resp = self.client.post(
+            "/api/auth/token/", {"username": username, "password": password},
+            format="json")
+        self.assertEqual(resp.status_code, 200, resp.data)
+        self.client.credentials(
+            HTTP_AUTHORIZATION=f"Bearer {resp.data['access']}")
+
+    def _draft(self):
+        now = timezone.now() + timedelta(days=5)
+        payload = {
+            "title": "下载测试申请", "purpose": "performance",
+            "flight_area": _geojson_box(BASE_LON, BASE_LAT, 0.001),
+            "start_time": now.isoformat(),
+            "end_time": (now + timedelta(hours=2)).isoformat(),
+            "max_altitude_m": 100,
+        }
+        resp = self.client.post("/api/applications/", payload, format="json")
+        self.assertEqual(resp.status_code, 201, resp.data)
+        return resp.data["id"]
+
+    def _upload(self, pk, content=b"B-R01 attachment payload\n" * 4):
+        import hashlib
+        sha = hashlib.sha256(content).hexdigest()
+        resp = self.client.post(
+            f"/api/applications/{pk}/attachments/",
+            {"file": SimpleUploadedFile("plan.txt", content,
+                                        content_type="text/plain"),
+             "category": "plan"}, format="multipart")
+        self.assertEqual(resp.status_code, 201, resp.data)
+        return resp.data["id"], sha, content
+
+    def test_upload_returns_api_url_not_object_direct_link(self):
+        self._auth("dl_applicant", "app123456")
+        pk = self._draft()
+        aid, sha, _ = self._upload(pk)
+        # 出参不再含 file 直链，改为 API 下载 URL + sha256
+        detail = self.client.get(f"/api/applications/{pk}/",
+                                 HTTP_ACCEPT="application/json")
+        att = detail.data["attachments"][0]
+        self.assertNotIn("file", att)
+        self.assertEqual(att["url"],
+                         f"/api/applications/{pk}/attachments/{aid}/download/")
+        self.assertEqual(att["sha256"], sha)
+
+    def test_download_streams_bytes_with_sha256_header(self):
+        self._auth("dl_applicant", "app123456")
+        pk = self._draft()
+        aid, sha, content = self._upload(pk)
+        resp = self.client.get(f"/api/applications/{pk}/attachments/{aid}/download/")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(b"".join(resp.streaming_content), content)
+        self.assertEqual(resp["X-File-Sha256"], sha)
+
+    def test_download_anonymous_401(self):
+        self._auth("dl_applicant", "app123456")
+        pk = self._draft()
+        aid, _, _ = self._upload(pk)
+        self.client.credentials()  # 清掉令牌
+        resp = self.client.get(f"/api/applications/{pk}/attachments/{aid}/download/")
+        self.assertEqual(resp.status_code, 401)
+
+    def test_download_foreign_application_404(self):
+        self._auth("dl_applicant", "app123456")
+        pk = self._draft()
+        aid, _, _ = self._upload(pk)
+        self._auth("dl_other", "app123456")
+        resp = self.client.get(f"/api/applications/{pk}/attachments/{aid}/download/")
+        self.assertEqual(resp.status_code, 404)
+
+    def test_download_foreign_attachment_404(self):
+        self._auth("dl_applicant", "app123456")
+        pk = self._draft()
+        aid, _, _ = self._upload(pk)
+        pk2 = self._draft()
+        # 附件属于 pk 但请求走 pk2 的路径 → 404，避免跨申请枚举
+        resp = self.client.get(f"/api/applications/{pk2}/attachments/{aid}/download/")
+        self.assertEqual(resp.status_code, 404)
+
+    def test_reviewer_can_download(self):
+        self._auth("dl_applicant", "app123456")
+        pk = self._draft()
+        aid, sha, content = self._upload(pk)
+        self._auth("dl_reviewer", "rev123456")
+        resp = self.client.get(f"/api/applications/{pk}/attachments/{aid}/download/")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp["X-File-Sha256"], sha)

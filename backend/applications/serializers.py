@@ -22,14 +22,19 @@ class DroneInfoSerializer(serializers.ModelSerializer):
 class AttachmentSerializer(serializers.ModelSerializer):
     category_display = serializers.CharField(
         source="get_category_display", read_only=True)
+    url = serializers.CharField(read_only=True)
 
     class Meta:
         model = Attachment
         fields = [
-            "id", "category", "category_display", "file", "original_name",
-            "size_bytes", "mime_type", "uploaded_at",
+            "id", "category", "category_display", "file", "url",
+            "original_name", "size_bytes", "mime_type", "sha256",
+            "uploaded_at",
         ]
-        read_only_fields = fields
+        # B-R01：出参不再暴露 django-storages 对象直链，下载统一走 API。
+        # file 设为 write_only（不可同时进 read_only_fields）。
+        read_only_fields = [f for f in fields if f != "file"]
+        extra_kwargs = {"file": {"write_only": True}}
 
 
 class ReviewRecordSerializer(serializers.ModelSerializer):

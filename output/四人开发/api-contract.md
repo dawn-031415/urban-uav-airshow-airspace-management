@@ -58,6 +58,7 @@
 | E14 | R11 | POST | `/api/applications/{id}/cancel/` | 取消 | 本人 | 200 | 401 / 403 / 404 / 409 | 无请求体 | 完整申请对象 |
 | E15 | R11 | POST | `/api/applications/{id}/revise/` | 已驳回 / 已退回补充 → 草稿 | 本人 | 200 | 401 / 403 / 404 / 409 | 无请求体 | 完整申请对象 |
 | E16 | R11 | POST | `/api/applications/{id}/attachments/` | 上传附件（multipart，≤10MB） | 本人，仅草稿 | 201 | 400 / 401 / 403 / 404 / 409 | multipart `file`,`category` | 附件对象（§6.1） |
+| E31 | R11 | GET | `/api/applications/{id}/attachments/{attachmentId}/download/` | 附件流式下载（B-R01，不返回对象直链） | 本人或审核员 | 200 | 401 / 404 | 路径 `id`,`attachmentId` | 文件二进制流 + `X-File-Sha256`（§6.1） |
 | E17 | R11 | GET | `/api/applications/review-queue/` | 待审核队列 | 审核员 | 200 | 401 / 403 | 列表 query | 分页对象（仅 `submitted`） |
 | E18 | R12 | GET | `/api/operation-logs/` | 操作日志 | 审核员 | 200 | 401 / 403 | `action`（包含匹配） | 分页对象 |
 | E19 | R11 | GET | `/api/applications/{id}/precheck/` | 合规预审（CMP-* + C-01~C-08 快照，纯读） | 登录 | 200 | 400 / 401 / 404 | 路径 `id` | 合规 + 空间双快照（§6.2） |
@@ -170,7 +171,8 @@
 - **E11 submit**：无请求体；`transaction.atomic()` + advisory lock（`8_000_000 + pk`）→ 重跑 C-01~C-08 与 CMP-* → 写快照 → 全局锁 `7_000_001` 生成 `FA+yyyyMMdd+4位流水` → `transition("submit")`。出 200 完整对象（`submitted`，编号已生成）；错 409 阻断级冲突（保持 `draft` 且编号为空）/ 非草稿重复提交。
 - **E12/E13/E20/E21 四决定**：`approve`/`reject`/`return` 必填 `opinion`（非空字符串），`approve-with-conditions` 另需 `conditions`（字符串或字符串数组→`conditions_json`）；权限审核员/管理员；advisory lock → 写 `decision_note`/`reviewer`/`reviewer_name` → 附条件写 `conditions_json` → 批复/附条件批复生成 `filing_no` → `transition()` 落 `ReviewRecord` → `log_action()` → 站内通知。出 200 完整对象（`reviews` 含本次）；错 400 空 `opinion`、403 非审核员、409 非 `submitted` 或重复审核。
 - **E14/E15**：无请求体；`revise` 仅 `rejected`/`returned` 可用回到 `draft`；错 401/403 非本人、404、409 非法迁移。
-- **E16 附件**：multipart `file` 必填（≤10MB）、`category` 选填（`plan`/`license`/`insurance`/`other`，默认 other）；仅草稿本人；出 201 `{id,category,category_display,file,original_name,size_bytes,mime_type,uploaded_at}`；错 400 缺文件/超限/枚举非法、409 非草稿；副作用写 `application.attachment` 日志。
+- **E16 附件**：multipart `file` 必填（≤10MB）、`category` 选填（`plan`/`license`/`insurance`/`other`，默认 other）；仅草稿本人；出 201 `{id,category,category_display,url,original_name,size_bytes,mime_type,sha256,uploaded_at}`——`file` 为 write_only 不再回显对象直链，`url` 指向 E31 下载端点（B-R01，与 material 同口径）；错 400 缺文件/超限/枚举非法、409 非草稿；副作用写 `application.attachment` 日志。
+- **E31 附件下载**：`GET /api/applications/{id}/attachments/{attachmentId}/download/`，路径参数 `id`=申请单、`attachmentId`=附件；权限本人或审核员，越权/跨申请均 404（避免枚举）、匿名 401；出文件二进制流（`Content-Disposition: attachment`）+ 响应头 `X-File-Sha256`（与落库 `sha256` 一致，`local`/`s3` 双模式同口径）；错 401 / 404。
 - **E17 审核队列**：无请求体；仅 `status=submitted`，按 `submitted_at` 升序分页；错 401/403。
 - **R12 / E18**：审核员；query `action`（包含匹配，忽略大小写），按 `created_at` 倒序分页；出字段 `id`,`actor`,`actor_name`,`action`,`target_type`,`target_id`,`detail`,`ip`,`created_at`；只读，无写接口。
 

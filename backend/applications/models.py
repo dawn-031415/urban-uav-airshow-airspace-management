@@ -210,10 +210,16 @@ class Attachment(models.Model):
     original_name = models.CharField("原始文件名", max_length=255)
     size_bytes = models.BigIntegerField("大小(字节)")
     mime_type = models.CharField("MIME", max_length=100, blank=True)
+    sha256 = models.CharField("SHA-256", max_length=64, blank=True, default="")
     uploaded_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         db_table = "applications_attachment"
+
+    @property
+    def url(self) -> str:
+        """下载统一经 API 流式返回（B-R01），不暴露本地 media 路径或对象直链。"""
+        return f"/api/applications/{self.application_id}/attachments/{self.pk}/download/"
 
 
 class ReviewRecord(models.Model):
