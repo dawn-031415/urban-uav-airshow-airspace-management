@@ -18,7 +18,8 @@
     "verify:portals": "node scripts/verify-portals.mjs",
     "verify:approval": "node scripts/verify-approval.mjs",
     "capture:flow": "node scripts/capture-flow.mjs",
-    "verify:live-check": "node scripts/verify-live-check.mjs"
+    "verify:live-check": "node scripts/verify-live-check.mjs",
+    "verify:amap-modes": "node scripts/verify-amap-modes.mjs"
   },
   "devDependencies": {
     "jsdom": "^31.0.0",
