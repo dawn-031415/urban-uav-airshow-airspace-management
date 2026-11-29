@@ -35,6 +35,15 @@ def _square(lon, lat, dx, dy=None):
     return MultiPolygon(Polygon(ring), srid=4326)
 
 
+def _multi_square(lon1, lat1, lon2, lat2, dx=0.001):
+    def ring(lon, lat):
+        return ((lon - dx, lat - dx), (lon + dx, lat - dx),
+                (lon + dx, lat + dx), (lon - dx, lat + dx),
+                (lon - dx, lat - dx))
+    return MultiPolygon(Polygon(ring(lon1, lat1)),
+                        Polygon(ring(lon2, lat2)), srid=4326)
+
+
 class ConflictRuleTests(TestCase):
     """L1：五条待补测规则各至少一条规则级场景。L2：边界、级别汇总与去重。"""
 
@@ -302,6 +311,33 @@ class ConflictRuleTests(TestCase):
         before = FlightApplication.objects.count()
         check_conflicts(app)
         self.assertEqual(FlightApplication.objects.count(), before)
+
+    def test_multipolygon_part_intersecting_no_fly_triggers_c01(self):  # FR-008 / FR-011
+        start, end = self._window()
+        app = self._app(BASE_LON, BASE_LAT, start, end)
+        app.flight_area = _multi_square(
+            BASE_LON, BASE_LAT, NOFLY_LON, NOFLY_LAT)
+        app.save(update_fields=["flight_area"])
+        result = check_conflicts(app)
+        self.assertIn("C-01", self._codes(result))
+        self.assertTrue(result.blocked)
+
+    def test_multipolygon_part_outside_free_zone_triggers_c05(self):  # FR-008 / FR-009
+        start, end = self._window()
+        app = self._app(BASE_LON, BASE_LAT, start, end)
+        app.flight_area = _multi_square(
+            BASE_LON, BASE_LAT, FAR_LON, FAR_LAT)
+        app.save(update_fields=["flight_area"])
+        result = check_conflicts(app)
+        self.assertIn("C-05", self._codes(result))
+        self.assertTrue(result.blocked)
+
+    def test_c08_exact_boundaries_do_not_warn(self):  # FR-008
+        start = timezone.now() + timedelta(hours=24, minutes=1)
+        end = start + timedelta(hours=4)
+        app = self._app(BASE_LON, BASE_LAT, start, end)
+        result = check_conflicts(app)
+        self.assertNotIn("C-08", self._codes(result))
 
     def test_missing_geometry_raises_value_error(self):
         start, end = self._window()

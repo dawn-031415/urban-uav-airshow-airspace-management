@@ -346,6 +346,57 @@ class BoundaryTests(SimpleTestCase):
             rules.normalize_application(body(formationCount=5001))
 
 
+    def test_multi_polygon_geometry_is_accepted(self):  # FR-011 / FR-008
+        multi = {"type": "MultiPolygon", "coordinates": [
+            [geo.rectangle(120.15, 30.25, 0.008, 0.006)["coordinates"][0]],
+            [geo.rectangle(120.18, 30.28, 0.008, 0.006)["coordinates"][0]],
+        ]}
+        result = rules.precheck(body(
+            geom=multi, centerLng=120.15, centerLat=30.25,
+            takeoffLng=120.15, takeoffLat=30.25), context())
+        self.assertEqual(result["overallLevel"], "PASS")
+        self.assertEqual(levels(result)["CMP-ZONE-005"], "PASS")
+        self.assertGreater(result["computed"]["areaM2"], 1_000_000)
+        self.assertEqual(len(result["findings"]), 6)
+
+    def test_inverted_time_window_rejected(self):  # FR-011
+        with self.assertRaises(ValueError):
+            rules.precheck(body(endTime=FUTURE_START), context())
+
+    def test_altitude_boundaries_and_illegal_range(self):  # FR-011
+        all_materials = body()["materials"] + ["M06", "M08"]
+        below = rules.precheck(body(altUpper=119, materials=all_materials), context())
+        at_limit = rules.precheck(body(altUpper=120, materials=all_materials), context())
+        illegal = rules.precheck(body(altLower=100, altUpper=50,
+                                      materials=all_materials), context())
+        self.assertEqual(levels(below)["CMP-ALT-003"], "PASS")
+        self.assertEqual(levels(at_limit)["CMP-ALT-002"], "WARN")
+        self.assertEqual(levels(illegal)["CMP-ALT-001"], "BLOCK")
+        self.assertEqual(illegal["overallLevel"], "BLOCK")
+
+    def test_risk_score_threshold_boundaries_current_config(self):  # FR-010 / T-C07
+        # T-C07 推荐方案 B：判定仍按现行硬编码 75/55/30；A 若采纳方案 A 需同步本用例。
+        cases = [
+            ({"formationCount": 1, "expectedAudience": 5500, "isNight": True},
+             5, 30, "MEDIUM"),
+            ({"formationCount": 108, "expectedAudience": 25000, "isNight": True},
+             5, 55, "HIGH"),
+            ({"formationCount": 832, "expectedAudience": 25000, "isNight": True},
+             5, 75, "CRITICAL"),
+        ]
+        for overrides, strictness, expected_score, expected_level in cases:
+            payload = rules.normalize_application({**body(), **overrides})
+            result = rules.risk_score(payload, {"strictness": strictness})
+            self.assertEqual(result["score"], expected_score)
+            self.assertEqual(result["level"], expected_level)
+
+    def test_missing_required_text_fields_rejected(self):  # FR-011
+        with self.assertRaises(ValueError):
+            rules.normalize_application(body(organizer=""))
+        with self.assertRaises(ValueError):
+            rules.normalize_application(body(activityName=""))
+
+
 class PrecheckApiBoundaryTests(TestCase):
     """T-C06：接口层异常输入返回 400 / 明确判定，不出现未捕获 500。"""
 
@@ -369,6 +420,16 @@ class PrecheckApiBoundaryTests(TestCase):
         for payload in cases:
             with self.subTest(payload=payload.get("formationCount")):
                 response = self.client.post("/api/precheck/", payload, format="json")
+                self.assertEqual(response.status_code, 400)
+
+    def test_missing_required_text_fields_return_400(self):  # FR-011
+        payload = body()
+        del payload["organizer"]
+        cases = [payload, body(organizer=""), body(activityName=""),
+                 body(endTime=FUTURE_START)]
+        for case in cases:
+            with self.subTest(case=case.get("organizer")):
+                response = self.client.post("/api/precheck/", case, format="json")
                 self.assertEqual(response.status_code, 400)
 
     def test_self_intersecting_payload_returns_200(self):
