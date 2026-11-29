@@ -1,0 +1,39 @@
+{
+  "label": "before",
+  "seed": 20261129,
+  "runs": 20,
+  "python": "3.13.14",
+  "method": "nearest-rank P95 over wall-clock precheck() seconds",
+  "cases": [
+    {
+      "polygons": 100,
+      "p95_seconds": 0.009339,
+      "median_seconds": 0.008072,
+      "min_seconds": 0.006327,
+      "max_seconds": 0.009345,
+      "result_digests": [
+        "cec0668a930d0f83"
+      ]
+    },
+    {
+      "polygons": 500,
+      "p95_seconds": 0.033704,
+      "median_seconds": 0.031497,
+      "min_seconds": 0.028815,
+      "max_seconds": 0.034568,
+      "result_digests": [
+        "dea9e8fd1fb18206"
+      ]
+    },
+    {
+      "polygons": 1000,
+      "p95_seconds": 0.067614,
+      "median_seconds": 0.061024,
+      "min_seconds": 0.055554,
+      "max_seconds": 0.067639,
+      "result_digests": [
+        "44414c546076116b"
+      ]
+    }
+  ]
+}

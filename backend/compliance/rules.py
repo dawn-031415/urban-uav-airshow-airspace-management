@@ -517,7 +517,7 @@ def check_slot_capacity(payload: dict, existing: Iterable[dict], zones: Iterable
     cfg = {**DEFAULT_CONFIG, **(config or {})}
     height = compute_height(payload)
     candidate_zones = [z for z in (zones or [])
-                       if geo.intersects(payload["geom"], z.get("geometry") or {})["intersects"]]
+                       if geo.intersects_any(payload["geom"], z.get("geometry") or {})]
     capacities = [int(z.get("capacity") or 0) for z in candidate_zones]
     capacity = min([c for c in capacities if c > 0], default=cfg.get("maxFormationCount", 1500))
     hits = []

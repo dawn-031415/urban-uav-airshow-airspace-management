@@ -322,6 +322,44 @@ def intersects(a: dict, b: dict) -> dict:
     }
 
 
+def _ring_bbox(ring: Sequence) -> dict | None:
+    """单个外环的 WGS84 外接框；空环返回 None。"""
+    if not ring:
+        return None
+    lngs = [point[0] for point in ring]
+    lats = [point[1] for point in ring]
+    return {"minLng": min(lngs), "maxLng": max(lngs),
+            "minLat": min(lats), "maxLat": max(lats)}
+
+
+def intersects_any(a: dict, b: dict) -> bool:
+    """只判定两个 GeoJSON 面是否相交，命中即提前返回。
+
+    与 ``intersects(a, b)["intersects"]`` 语义一致，但不累计完整重叠面积：
+    逐对外环先做外接框预筛，面积超过 1e-6 或边界相交即返回 True。
+    用于只需布尔结果的空域筛选 / 时段容量候选集，避免大量多边形部件的全量裁剪。
+    """
+    box_a, box_b = bbox_of_geometry(a), bbox_of_geometry(b)
+    if not bbox_intersection(box_a, box_b):
+        return False
+    origin_lat = (max(box_a["minLat"], box_b["minLat"])
+                  + min(box_a["maxLat"], box_b["maxLat"])) / 2
+    area_m2 = 0.0
+    rings_b = outer_rings(b)
+    for ring_a in outer_rings(a):
+        bbox_a = _ring_bbox(ring_a)
+        for ring_b in rings_b:
+            if not bbox_intersection(bbox_a, _ring_bbox(ring_b)):
+                continue
+            area_m2 += polygon_intersection_area_m2(ring_a, ring_b, origin_lat)
+            if area_m2 > 1e-6:
+                return True
+            if boundaries_intersect(ring_to_planar(ring_a, origin_lat),
+                                    ring_to_planar(ring_b, origin_lat)):
+                return True
+    return False
+
+
 def _as_dt(value) -> datetime:
     if isinstance(value, datetime):
         return value if value.tzinfo else value.replace(tzinfo=_tz.utc)
@@ -391,7 +429,7 @@ def intersecting_zones(zones: Iterable[dict], geometry: dict,
     matched = [z for z in zones
                if _zone_effective(z, at)
                and altitude_overlaps(z, altitude_range)
-               and intersects(geometry, z.get("geometry") or {})["intersects"]]
+               and intersects_any(geometry, z.get("geometry") or {})]
     return sorted(matched, key=lambda z: -(z.get("strictness") or 0))
 
 
@@ -423,7 +461,7 @@ __all__ = [
     "geometry_area_m2", "bbox_overlap_area_m2", "centroid_of_geometry",
     "distance_meters", "ring_to_planar", "x_section_intervals",
     "polygon_intersection_area_m2", "orientation", "on_segment",
-    "segments_intersect", "boundaries_intersect", "intersects",
+    "segments_intersect", "boundaries_intersect", "intersects", "intersects_any",
     "interval_overlap", "numeric_interval_overlap", "altitude_overlaps",
     "zone_at_point", "intersecting_zones", "classify_uav",
     "needs_special_approval",
