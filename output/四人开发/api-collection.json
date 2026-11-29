@@ -1187,6 +1187,33 @@
             },
             "description": "R14 无 DELETE，预期 405。"
           }
+        },
+        {
+          "name": "E31 · 附件流式下载（B-R01）",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/octet-stream"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{appId}}/attachments/{{attachmentId}}/download/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{appId}}",
+                "attachments",
+                "{{attachmentId}}",
+                "download"
+              ]
+            },
+            "description": "本人或审核员；越权/跨申请 404、匿名 401；响应为文件二进制流 + X-File-Sha256。attachmentId 从 E16 上传响应的 id 取得。"
+          }
         }
       ]
     }

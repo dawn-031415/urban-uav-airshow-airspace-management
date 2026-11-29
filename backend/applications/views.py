@@ -10,6 +10,8 @@ from dataclasses import asdict
 from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import connection, transaction
+from django.http import FileResponse
+from django.shortcuts import get_object_or_404
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import (APIException, PermissionDenied,
@@ -358,9 +360,35 @@ class FlightApplicationViewSet(viewsets.ModelViewSet):
             category=category, file=uploaded,
             original_name=uploaded.name, size_bytes=uploaded.size,
             mime_type=getattr(uploaded, "content_type", "") or "",
+            sha256=compliance_services.sha256_of(uploaded),
         )
         log_action(action="application.attachment", actor=request.user,
                    target=application, request=request,
-                   detail={"file": uploaded.name, "size": uploaded.size})
+                   detail={"file": uploaded.name, "size": uploaded.size,
+                           "sha256": attachment.sha256})
         return Response(AttachmentSerializer(attachment).data,
                         status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["get"],
+            url_path=r"attachments/(?P<attachment_pk>[^/.]+)/download")
+    def download_attachment(self, request, pk=None, attachment_pk=None):
+        """经 API 流式返回附件内容，避免暴露对象存储直链（B-R01）。
+
+        权限沿用申请单 get_queryset：匿名 401；非本人且非审核员的申请 404；
+        附件不属于该申请同样 404（避免枚举）。响应带 X-File-Sha256。
+        """
+        application = self.get_object()  # 走 get_queryset 过滤，越权 404
+        attachment = get_object_or_404(
+            Attachment, pk=attachment_pk, application=application)
+        try:
+            handle = attachment.file.open("rb")
+        except (OSError, ValueError):
+            raise ValidationError({"file": "文件在存储后端不可读"})
+        resp = FileResponse(
+            handle,
+            content_type=attachment.mime_type or "application/octet-stream",
+            as_attachment=True,
+            filename=attachment.original_name,
+        )
+        resp["X-File-Sha256"] = attachment.sha256
+        return resp
