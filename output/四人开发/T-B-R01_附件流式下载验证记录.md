@@ -88,3 +88,8 @@
 - 下载 action 的 url_name 为 `application-download-attachment`，实际路径
   `/api/applications/{id}/attachments/{attachmentId}/download/`。
 - 既有前端不依赖 attachment 的 `file` 直链（仅上传时用），出参改 write_only 不影响现有页面。
+
+## 7. A 复核（代 QA 门禁）
+
+- 复核结论：已核对迁移 `0005_attachment_sha256`、6 条下载用例、契约 E31 与接口集合；本轮实测 `test 93/93`、14 条合计 339/339 全绿，已整支合入 `main @ 02bb740`。
+- A 复核（代 QA 门禁）：A 队长（待签署）　日期：2026-11-29
