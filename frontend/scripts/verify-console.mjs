@@ -176,9 +176,22 @@ try {
     status: document.getElementById('statusBar').textContent,
     internalChips: [...document.querySelectorAll('.demo-chip')].map(c => c.dataset.user),
     pendingBadge: !document.getElementById('pendingReviewBadge').hidden,
+    pendingBadgeText: document.getElementById('pendingReviewBadge').textContent.trim(),
+    reviewBannerCount: document.querySelector('#cReviewBanner .review-banner-count')
+      ?.textContent.trim(),
   }))()`);
+  // 页面内带 token 读真实审核队列条数，用于校验徽章文本（防 undefined 回归）。
+  const realQueueCount = await evalJs(`(async () => {
+    const token = JSON.parse(localStorage.getItem('airspace.auth') || '{}').access;
+    const r = await fetch('/api/applications/review-queue/', {
+      headers: { Authorization: 'Bearer ' + token },
+    });
+    const data = await r.json();
+    return Array.isArray(data) ? data.length : (data?.count ?? 0);
+  })()`);
   console.log('  概览:', JSON.stringify({
     active: overview.active, kpis: overview.kpis, status: overview.status,
+    pendingBadgeText: overview.pendingBadgeText, realQueueCount,
   }));
   await shot('15_运行概览_合规预审.png');
 
@@ -203,6 +216,17 @@ try {
   check('内部工作台只保留审核 / 管理员演示账号，并显示审批待办入口', () => {
     assert.deepEqual(overview.internalChips.sort(), ['admin01', 'reviewer01']);
     assert.equal(overview.pendingBadge, true);
+  });
+  check('待审批徽章显示真实数字，非 undefined / NaN', () => {
+    assert.match(overview.pendingBadgeText, /^待审批 \d+$/,
+      `徽章文本异常：${overview.pendingBadgeText}`);
+    assert.equal(Number.parseInt(overview.pendingBadgeText.replace(/\D/g, ''), 10),
+      Number(realQueueCount), '徽章数字应等于真实审核队列条数');
+  });
+  check('审核横幅计数与徽章一致，且无 undefined', () => {
+    assert.match(overview.reviewBannerCount ?? '', /^\d+$/,
+      `横幅计数异常：${overview.reviewBannerCount}`);
+    assert.equal(overview.reviewBannerCount, String(realQueueCount));
   });
   check('四个视图互斥：运行概览显示时其他面板全部隐藏', () => {
     assert.deepEqual(overview.visiblePanels, ['consolePanel']);

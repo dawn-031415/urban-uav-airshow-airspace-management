@@ -89,7 +89,9 @@ function clearReviewInbox() {
 async function refreshReviewInbox(me) {
   if (!isInternalUser(me)) { clearReviewInbox(); return; }
   try {
-    const { count } = await applicationService.reviewQueue();
+    // reviewQueue() 经 listPaged 返回已展开的申请数组；兼容未来若改成分页对象。
+    const queue = await applicationService.reviewQueue();
+    const count = Array.isArray(queue) ? queue.length : (queue?.count ?? 0);
     const badge = $('pendingReviewBadge');
     if (badge) {
       badge.textContent = `待审批 ${count}`;

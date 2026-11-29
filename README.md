@@ -269,7 +269,7 @@ npm run verify:live-check      # 6 项实时冲突提示回归（先起 Vite 517
 npm run build                  # 双入口生产构建（index.html + applicant.html）
 ```
 
-> 统一门禁为 **14 条 339/339**（后端 170、前端 169），固定执行顺序见
+> 统一门禁为 **14 条 341/341**（后端 170、前端 171；2026-11-29 修复待审批徽章后 verify:console 由 18 增至 20 项；历史 339 见测试报告 §7），固定执行顺序见
 > `output/四人开发/test-report-本期.md` §7。另有条件脚本 `npm run verify:amap-modes`
 > （6 项高德 Key 双模式验证，A 于 2026-11-29 复跑全绿）：依赖 D 本地 `.env.local` 的有效
 > Web 端 Key + jscode，无 Key 环境必失败，因此**不纳入统一门禁**，仅作 D-R02 条件验证。
