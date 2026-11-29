@@ -263,6 +263,24 @@ a { color: var(--ap-primary); }
 }
 .ap-map-status.error { background: #FDECEC; color: var(--ap-danger); }
 .ap-map-status.success { background: #E9F8F3; color: var(--ap-success); }
+.ap-live-findings {
+  margin-top: 8px; padding: 8px 11px; border-radius: 8px;
+  border: 1px solid var(--ap-line); background: #FBFCFE; font-size: 12px;
+}
+.ap-live-head { display: flex; align-items: baseline; gap: 9px; margin-bottom: 4px; }
+.ap-live-head b { font-size: 12.5px; }
+.ap-live-head span { color: var(--ap-text-2); font-size: 11.5px; }
+.ap-live-head.level-pass b { color: var(--ap-success); }
+.ap-live-head.level-warn b { color: var(--ap-warn); }
+.ap-live-head.level-block b { color: var(--ap-danger); }
+.ap-live-head.level-pending b { color: var(--ap-primary); }
+.ap-live-row { display: flex; gap: 8px; padding: 3px 0; line-height: 1.5; }
+.ap-live-code {
+  flex: 0 0 82px; font: 11px/1.6 Consolas, monospace; color: var(--ap-primary);
+}
+.ap-live-text { color: var(--ap-text-2); }
+.ap-live-row.level-block .ap-live-code { color: var(--ap-danger); }
+.ap-live-row.level-warn .ap-live-code { color: var(--ap-warn); }
 .ap-advanced {
   margin-top: 10px; padding: 9px 12px; border: 1px dashed var(--ap-line);
   border-radius: 9px; background: #FBFCFE;

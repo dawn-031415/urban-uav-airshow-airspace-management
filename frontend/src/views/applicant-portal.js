@@ -62,6 +62,9 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
   let mapMode = MAP_MODE;
   let pickerReady = false;
   let mapInitializing = false;
+  // 实时冲突提示：几何变化后防抖调用服务端 /api/precheck/，前端只展示 findings。
+  let liveTimer = null;
+  let liveSeq = 0;
   const areaSvc = createAreaService(client, config.apiBase);
 
   function setStatus(text, kind = '') {
@@ -109,6 +112,84 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
     if (box) box.value = JSON.stringify(currentRing, null, 1);
     renderMap();
     setMapStatus(`已${source}：${currentRing.length} 个顶点（WGS84）`);
+    scheduleLiveCheck();
+  }
+
+  /** 在画板下方即时展示 /api/precheck/ 的权威判定；绘制中不落库、不改状态。 */
+  function renderLiveFindings(vm) {
+    const box = $('apLiveFindings');
+    if (!box) return;
+    const tone = vm.level === 'blocking' ? 'block'
+      : vm.level === 'warning' ? 'warn' : 'pass';
+    const toneLabel = { block: '阻断', warn: '提示', pass: '通过' }[tone];
+    const rows = (vm.findings || [])
+      .filter(f => f.level === 'block' || f.level === 'warn')
+      .slice(0, 4)
+      .map(f => `<div class="ap-live-row level-${esc(f.level)}">
+        <span class="ap-live-code">${esc(f.ruleId || f.code || '—')}</span>
+        <span class="ap-live-text">${esc(f.title || '规则判定')}${f.advice ? ` · ${esc(f.advice)}` : ''}</span>
+      </div>`).join('');
+    box.innerHTML = `
+      <div class="ap-live-head level-${tone}">
+        <b>${esc(toneLabel)}</b>
+        <span>${esc(vm.overallLevel || '')} · ${rows ? '选区与规则即时校验' : '选区可行'}</span>
+      </div>
+      ${rows || '<div class="ap-live-row level-pass"><span class="ap-live-text">未发现阻断或提示项</span></div>'}`;
+    box.hidden = false;
+    box.className = `ap-live-findings level-${tone}`;
+  }
+
+  function scheduleLiveCheck() {
+    clearTimeout(liveTimer);
+    const box = $('apLiveFindings');
+    if (currentRing.length < 3) {
+      if (box) { box.hidden = true; box.replaceChildren(); }
+      return;
+    }
+    if (box) {
+      box.hidden = false;
+      box.className = 'ap-live-findings level-pending';
+      box.innerHTML = '<div class="ap-live-head level-pending"><b>校验中</b><span>正在即时校验选区…</span></div>';
+    }
+    liveTimer = setTimeout(runLiveCheck, 400);
+  }
+
+  async function runLiveCheck() {
+    const seq = ++liveSeq;
+    const box = $('apLiveFindings');
+    try {
+      // 必填项未补全时按时段/名称默认占位，仅校验几何相关规则，避免 400。
+      const form = collectFormSafe();
+      const raw = await complianceService.precheck(toPrecheckPayload(form));
+      if (seq !== liveSeq) return;
+      renderLiveFindings(normalizeComplianceResult(raw));
+    } catch (err) {
+      if (seq !== liveSeq) return;
+      if (box) {
+        box.hidden = false;
+        box.className = 'ap-live-findings level-warn';
+        box.innerHTML = `<div class="ap-live-head level-warn"><b>待补全</b><span>${esc(err.message || '信息不完整，暂无法即时校验')}</span></div>`;
+      }
+    }
+  }
+
+  /** 供实时校验用的宽松表单：几何必真，其余字段缺省时给合法占位。 */
+  function collectFormSafe() {
+    const start = $('apStart').value || defaultApplicationForm({ center: config.mapCenter }).startLocal;
+    const end = $('apEnd').value || defaultApplicationForm({ center: config.mapCenter }).endLocal;
+    return {
+      title: $('apTitle').value.trim() || '选区即时校验',
+      purpose: $('apPurpose').value || 'performance',
+      description: $('apDescription').value.trim(),
+      startLocal: start,
+      endLocal: end,
+      maxAltitudeM: num($('apAltitude').value, 100),
+      droneTotal: num($('apDroneTotal').value, 8),
+      expectedAudience: num($('apAudience').value, 0),
+      isNight: $('apNight').checked,
+      ring: currentRing,
+      drones: [],
+    };
   }
 
   function populateZoneSelect() {
