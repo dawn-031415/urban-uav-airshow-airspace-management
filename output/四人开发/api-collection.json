@@ -1,0 +1,1251 @@
+{
+  "info": {
+    "_postman_id": "15eb9bb8-4468-4e2b-838f-501c01e35a56",
+    "name": "Urban UAV Airshow API · 契约 V1.0",
+    "description": "按 output/四人开发/api-contract.md V1.0 生成。16 条注册端点（R01~R16）为主层级，30 行端点映射（E01~E30）的子动作与错误示例放在「子动作与错误示例」文件夹。集合内不含真实令牌，仅演示账号变量；登录后自动写入 accessToken/refreshToken。R05 为 POST；R11 {id}/precheck/ 为 GET；R13 无 POST/DELETE；R14 无 DELETE；R16 有 /estimate/。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "item": [
+    {
+      "name": "R01 · JWT 登录（E01，公开）",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/auth/token/",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "auth",
+            "token"
+          ]
+        },
+        "description": "公开。入 username/password；出 access/refresh。登录后自动写入集合变量。",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"username\": \"{{applicantUser}}\",\n  \"password\": \"{{applicantPass}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 200) {",
+              "  const data = pm.response.json();",
+              "  if (data.access) pm.collectionVariables.set('accessToken', data.access);",
+              "  if (data.refresh) pm.collectionVariables.set('refreshToken', data.refresh);",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "R02 · 刷新 access（E02，公开）",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/auth/token/refresh/",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "auth",
+            "token",
+            "refresh"
+          ]
+        },
+        "description": "公开。入 refresh；出 access。自动更新 accessToken。",
+        "auth": {
+          "type": "noauth"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"refresh\": \"{{refreshToken}}\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 200) {",
+              "  const data = pm.response.json();",
+              "  if (data.access) pm.collectionVariables.set('accessToken', data.access);",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "R03 · 当前用户（E03）",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/auth/me/",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "auth",
+            "me"
+          ]
+        },
+        "description": "登录。只读用户全字段。"
+      }
+    },
+    {
+      "name": "R04 · 规则元数据（E22）",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/rules/",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "rules"
+          ]
+        },
+        "description": "登录。规则目录、阈值、材料、textGap。"
+      }
+    },
+    {
+      "name": "R05 · 独立合规预审（E23，POST）",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/precheck/",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "precheck"
+          ]
+        },
+        "description": "登录。R05 为 POST；几何字段用 geom（WGS84 GeoJSON），纯读不落库。",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"organizer\": \"接口集合验收单位\",\n  \"title\": \"接口集合验收飞行\",\n  \"startTime\": \"2026-12-28T08:00:00+08:00\",\n  \"endTime\": \"2026-12-28T10:00:00+08:00\",\n  \"geom\": {\n    \"type\": \"Polygon\",\n    \"coordinates\": [\n      [\n        [\n          120.149,\n          30.249\n        ],\n        [\n          120.151,\n          30.249\n        ],\n        [\n          120.151,\n          30.251\n        ],\n        [\n          120.149,\n          30.251\n        ],\n        [\n          120.149,\n          30.249\n        ]\n      ]\n    ]\n  }\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "R06 · 运行概览（E24）",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/dashboard/",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "dashboard"
+          ]
+        },
+        "description": "登录。KPI 与风险分布。"
+      }
+    },
+    {
+      "name": "R07 · 数据分析（E25）",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/analytics/",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "analytics"
+          ]
+        },
+        "description": "登录。含 airspaceUtilization 独立断言字段。"
+      }
+    },
+    {
+      "name": "R08 · 指挥中心（E26）",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/command-center/",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "command-center"
+          ]
+        },
+        "description": "登录。标记与待审任务。"
+      }
+    },
+    {
+      "name": "R09 · 空域分区（E04/E05）",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/zones/",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "zones"
+          ]
+        },
+        "description": "读登录、写审核员。此处为列表 GET；写操作见主表与契约 §6.1。"
+      }
+    },
+    {
+      "name": "R10 · 禁飞区（E06/E07）",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/no-fly-zones/",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "no-fly-zones"
+          ]
+        },
+        "description": "读登录、写审核员。此处为列表 GET。"
+      }
+    },
+    {
+      "name": "R11 · 申请单（E08/E09）",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/applications/",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "applications"
+          ]
+        },
+        "description": "登录。申请者只见本人、写仅草稿。创建成功后自动写入 appId。",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"title\": \"接口集合验收表演\",\n  \"purpose\": \"performance\",\n  \"organizer\": \"接口集合验收单位\",\n  \"flight_area\": {\n    \"type\": \"Polygon\",\n    \"coordinates\": [\n      [\n        [\n          120.149,\n          30.249\n        ],\n        [\n          120.151,\n          30.249\n        ],\n        [\n          120.151,\n          30.251\n        ],\n        [\n          120.149,\n          30.251\n        ],\n        [\n          120.149,\n          30.249\n        ]\n      ]\n    ]\n  },\n  \"start_time\": \"2026-12-28T08:00:00+08:00\",\n  \"end_time\": \"2026-12-28T10:00:00+08:00\",\n  \"max_altitude_m\": 100,\n  \"drone_total\": 6\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 201) {",
+              "  const data = pm.response.json();",
+              "  if (data.id) pm.collectionVariables.set('appId', String(data.id));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "R12 · 操作日志（E18）",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/operation-logs/",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "operation-logs"
+          ]
+        },
+        "description": "审核员只读。query action 包含匹配。"
+      }
+    },
+    {
+      "name": "R13 · 运行时配置（E27）",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/settings/",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "settings"
+          ]
+        },
+        "description": "读登录。GET list 返回裸数组；无 POST / DELETE，错误示例见子文件夹。"
+      }
+    },
+    {
+      "name": "R14 · 站内通知（E28）",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/notifications/",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "notifications"
+          ]
+        },
+        "description": "本人。无 DELETE，错误示例见子文件夹。"
+      }
+    },
+    {
+      "name": "R15 · 材料库（E29）",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/materials/",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "materials"
+          ]
+        },
+        "description": "登录。multipart：file + code(M01~M09)。上传成功后自动写入 materialId。",
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "code",
+              "value": "M01",
+              "type": "text"
+            },
+            {
+              "key": "file",
+              "type": "file",
+              "src": []
+            }
+          ]
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 201) {",
+              "  const data = pm.response.json();",
+              "  if (data.id) pm.collectionVariables.set('materialId', String(data.id));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "R16 · 地形样本（E30）",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Accept",
+            "value": "application/json"
+          }
+        ],
+        "url": {
+          "raw": "{{baseUrl}}/api/terrain-samples/",
+          "host": [
+            "{{baseUrl}}"
+          ],
+          "path": [
+            "api",
+            "terrain-samples"
+          ]
+        },
+        "description": "读登录、写审核员。必填 lng/lat/elevation_m。成功后自动写入 terrainSampleId。",
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"lng\": 120.15,\n  \"lat\": 30.25,\n  \"elevation_m\": 12.5,\n  \"name\": \"接口集合验收样本\",\n  \"source\": \"PROBE\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.response.code === 201) {",
+              "  const data = pm.response.json();",
+              "  if (data.id) pm.collectionVariables.set('terrainSampleId', String(data.id));",
+              "}"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "子动作与错误示例（E01~E30）",
+      "item": [
+        {
+          "name": "E09 · 申请详情",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{appId}}/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{appId}}"
+              ]
+            },
+            "description": "仅草稿可改删。"
+          }
+        },
+        {
+          "name": "E10 · 空间冲突预检",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{appId}}/conflicts/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{appId}}",
+                "conflicts"
+              ]
+            },
+            "description": "GET，纯读。"
+          }
+        },
+        {
+          "name": "E19 · 合规预审快照",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{appId}}/precheck/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{appId}}",
+                "precheck"
+              ]
+            },
+            "description": "GET，非 POST。"
+          }
+        },
+        {
+          "name": "E11 · 提交申请",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{appId}}/submit/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{appId}}",
+                "submit"
+              ]
+            },
+            "description": "无请求体。"
+          }
+        },
+        {
+          "name": "E12 · 批复",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{appId}}/approve/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{appId}}",
+                "approve"
+              ]
+            },
+            "description": "审核员。opinion 必填。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"opinion\": \"同意\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "E20 · 附条件批复",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{appId}}/approve-with-conditions/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{appId}}",
+                "approve-with-conditions"
+              ]
+            },
+            "description": "审核员。opinion + conditions 必填。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"opinion\": \"同意，需补充材料\",\n  \"conditions\": [\n    \"补充保险证明\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "E13 · 驳回",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{appId}}/reject/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{appId}}",
+                "reject"
+              ]
+            },
+            "description": "审核员。opinion 必填。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"opinion\": \"材料不足\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "E21 · 退回补充",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{appId}}/return/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{appId}}",
+                "return"
+              ]
+            },
+            "description": "审核员。opinion 必填。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"opinion\": \"请补充材料\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "E14 · 取消",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{appId}}/cancel/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{appId}}",
+                "cancel"
+              ]
+            },
+            "description": "本人。无请求体。"
+          }
+        },
+        {
+          "name": "E15 · 修订",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{appId}}/revise/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{appId}}",
+                "revise"
+              ]
+            },
+            "description": "本人。无请求体。"
+          }
+        },
+        {
+          "name": "E16 · 申请附件上传",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{appId}}/attachments/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{appId}}",
+                "attachments"
+              ]
+            },
+            "description": "multipart，仅草稿本人。",
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "category",
+                  "value": "plan",
+                  "type": "text"
+                },
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": []
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "E17 · 待审核队列",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/review-queue/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "review-queue"
+              ]
+            },
+            "description": "审核员。"
+          }
+        },
+        {
+          "name": "E27 · runtime 配置覆盖",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/settings/runtime/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "settings",
+                "runtime"
+              ]
+            },
+            "description": "key 仅允许 runtime，value_json 键须在 DEFAULT_CONFIG 内。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"value_json\": {\n    \"timeSlotMinutes\": 30\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "E28 · 通知标记已读",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications/{{notificationId}}/read/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "{{notificationId}}",
+                "read"
+              ]
+            },
+            "description": "本人。"
+          }
+        },
+        {
+          "name": "E28 · 全部通知已读",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications/read-all/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "read-all"
+              ]
+            },
+            "description": "本人。"
+          }
+        },
+        {
+          "name": "E30 · 高程估算 GET",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/terrain-samples/estimate/?lng=120.15&lat=30.25",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "terrain-samples",
+                "estimate"
+              ],
+              "query": [
+                {
+                  "key": "lng",
+                  "value": "120.15"
+                },
+                {
+                  "key": "lat",
+                  "value": "30.25"
+                }
+              ]
+            },
+            "description": "必填 lng/lat。"
+          }
+        },
+        {
+          "name": "E30 · 高程估算 POST",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/terrain-samples/estimate/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "terrain-samples",
+                "estimate"
+              ]
+            },
+            "description": "必填 lng/lat。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"lng\": 120.15,\n  \"lat\": 30.25\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "示例 · 401 匿名访问",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api"
+              ]
+            },
+            "description": "不带 Authorization，预期 401。",
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "示例 · 403 越权读日志",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/operation-logs/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "operation-logs"
+              ]
+            },
+            "description": "用 applicant token 访问审核员端点，预期 403。"
+          }
+        },
+        {
+          "name": "示例 · 409 非法迁移",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/applications/{{appId}}/approve/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "applications",
+                "{{appId}}",
+                "approve"
+              ]
+            },
+            "description": "draft 直接 approve，预期 409；需要 reviewer token。",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"opinion\": \"非法迁移验收\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "方法核对 · POST settings 为 405",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/settings/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "settings"
+              ]
+            },
+            "description": "R13 无 POST，预期 405。",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "方法核对 · DELETE settings 为 405",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/settings/runtime/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "settings",
+                "runtime"
+              ]
+            },
+            "description": "R13 无 DELETE，预期 405。"
+          }
+        },
+        {
+          "name": "方法核对 · DELETE notification 为 405",
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Accept",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/notifications/{{notificationId}}/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "notifications",
+                "{{notificationId}}"
+              ]
+            },
+            "description": "R14 无 DELETE，预期 405。"
+          }
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8000",
+      "type": "string"
+    },
+    {
+      "key": "applicantUser",
+      "value": "applicant01",
+      "type": "string"
+    },
+    {
+      "key": "applicantPass",
+      "value": "app123456",
+      "type": "string"
+    },
+    {
+      "key": "reviewerUser",
+      "value": "reviewer01",
+      "type": "string"
+    },
+    {
+      "key": "reviewerPass",
+      "value": "rev123456",
+      "type": "string"
+    },
+    {
+      "key": "accessToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "refreshToken",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "appId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "notificationId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "materialId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "terrainSampleId",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}
