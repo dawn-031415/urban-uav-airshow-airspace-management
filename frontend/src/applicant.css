@@ -243,6 +243,76 @@ a { color: var(--ap-primary); }
 .ap-field.ap-check input { width: 16px; height: 16px; accent-color: var(--ap-primary); }
 .ap-mono { font-family: Consolas, "Courier New", monospace; font-size: 12px; resize: vertical; }
 .ap-inline-note { font-size: 11.5px; color: var(--ap-muted); }
+
+/* ---------------- 飞行区域选区画板（申请者门户） ---------------- */
+.ap-map-field > span { font-size: 12px; color: var(--ap-text-2); }
+.ap-map {
+  position: relative; width: 100%; height: 360px; margin-top: 6px;
+  border: 1px solid var(--ap-line); border-radius: 12px; overflow: hidden;
+  background: linear-gradient(180deg, #F7FBFF, #EEF5FB);
+}
+.ap-map-toolbar {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px;
+}
+.ap-map-toolbar .ap-ghost, .ap-map-toolbar select.ap-ghost {
+  padding: 7px 12px; font-size: 12px; line-height: 1.4;
+}
+.ap-map-status {
+  margin-top: 8px; padding: 7px 11px; border-radius: 8px;
+  background: #F0F7FF; color: var(--ap-primary); font-size: 12px;
+}
+.ap-map-status.error { background: #FDECEC; color: var(--ap-danger); }
+.ap-map-status.success { background: #E9F8F3; color: var(--ap-success); }
+.ap-live-findings {
+  margin-top: 8px; padding: 8px 11px; border-radius: 8px;
+  border: 1px solid var(--ap-line); background: #FBFCFE; font-size: 12px;
+}
+.ap-live-head { display: flex; align-items: baseline; gap: 9px; margin-bottom: 4px; }
+.ap-live-head b { font-size: 12.5px; }
+.ap-live-head span { color: var(--ap-text-2); font-size: 11.5px; }
+.ap-live-head.level-pass b { color: var(--ap-success); }
+.ap-live-head.level-warn b { color: var(--ap-warn); }
+.ap-live-head.level-block b { color: var(--ap-danger); }
+.ap-live-head.level-pending b { color: var(--ap-primary); }
+.ap-live-row { display: flex; gap: 8px; padding: 3px 0; line-height: 1.5; }
+.ap-live-code {
+  flex: 0 0 82px; font: 11px/1.6 Consolas, monospace; color: var(--ap-primary);
+}
+.ap-live-text { color: var(--ap-text-2); }
+.ap-live-row.level-block .ap-live-code { color: var(--ap-danger); }
+.ap-live-row.level-warn .ap-live-code { color: var(--ap-warn); }
+.ap-advanced {
+  margin-top: 10px; padding: 9px 12px; border: 1px dashed var(--ap-line);
+  border-radius: 9px; background: #FBFCFE;
+}
+.ap-advanced summary {
+  cursor: pointer; font-size: 12px; color: var(--ap-text-2); font-weight: 700;
+}
+.ap-advanced[open] summary { margin-bottom: 8px; color: var(--ap-primary); }
+
+/* 无底图网格（与内部工作台同源，改为浅色门户风格） */
+.ap-map .grid-canvas {
+  position: absolute; inset: 0; z-index: 1;
+  width: 100%; height: 100%; cursor: crosshair;
+}
+.ap-map .grid-line { stroke: rgba(30, 111, 217, .10); stroke-width: 1; }
+.ap-map .grid-axis { stroke: rgba(30, 111, 217, .24); stroke-width: 1.2; }
+.ap-map .grid-label { fill: rgba(74, 99, 126, .55); font-size: 11px; font-family: Consolas, monospace; }
+.ap-map .area-shape { fill-opacity: .22; stroke-width: 2; cursor: pointer; transition: fill-opacity .2s; }
+.ap-map .area-shape:hover { fill-opacity: .34; }
+.ap-map .area-shape.active { fill-opacity: .42; stroke-width: 2.6; }
+.ap-map .area-shape.saved { stroke-dasharray: 7 5; }
+.ap-map .vertex { fill: #FFFFFF; stroke: var(--ap-primary); stroke-width: 2; cursor: grab; }
+.ap-map .draft-line { fill: none; stroke: var(--ap-teal); stroke-width: 2; stroke-dasharray: 5 4; }
+.ap-map .draft-dot { fill: var(--ap-teal); }
+.ap-map .grid-legend {
+  position: absolute; right: 12px; top: 12px; z-index: 6; max-width: 250px;
+  padding: 9px 11px; border: 1px solid var(--ap-line); border-radius: 9px;
+  background: rgba(255, 255, 255, .92); color: var(--ap-text-2);
+  font-size: 11px; line-height: 1.55; box-shadow: var(--ap-shadow);
+}
+.ap-map .grid-legend b { color: var(--ap-text); }
+
 .ap-actions { display: flex; gap: 10px; margin-top: 20px; flex-wrap: wrap; }
 .ap-result { margin-top: 20px; }
 .ap-report {
@@ -298,6 +368,9 @@ a { color: var(--ap-primary); }
   .ap-workspace { padding: 0 14px 36px; }
   .ap-grid, .ap-detail-grid { grid-template-columns: 1fr; }
   .ap-span-2 { grid-column: auto; }
+  .ap-map { height: 300px; }
+  .ap-map-toolbar .ap-ghost { padding: 6px 9px; font-size: 11.5px; }
+  .ap-map .grid-legend { left: 10px; right: 10px; max-width: none; }
   .ap-page-head { flex-direction: column; align-items: flex-start; }
   .ap-demo-list { grid-template-columns: 1fr; }
 }

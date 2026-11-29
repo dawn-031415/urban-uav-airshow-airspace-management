@@ -20,6 +20,8 @@ const API_BASE = (process.env.API_BASE || 'http://localhost:8000/api').replace(/
 const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf-8')
   // jsdom 不执行 module script，这里移除以免产生无效资源请求
   .replace(/<script type="module"[^>]*><\/script>/g, '');
+const applicantHtml = fs.readFileSync(path.join(ROOT, 'applicant.html'), 'utf-8');
+const applicantDom = new JSDOM(applicantHtml);
 
 const dom = new JSDOM(html, { url: 'http://127.0.0.1:5173/', pretendToBeVisual: true });
 const { window } = dom;
@@ -113,6 +115,12 @@ try {
     const svg = window.document.querySelector('.grid-canvas');
     assert.ok(svg);
     assert.ok(svg.querySelectorAll('.grid-line, .grid-axis').length > 5);
+    const applicantDoc = applicantDom.window.document;
+    assert.ok(applicantDoc.getElementById('apMap'), '申请者新建页缺少 #apMap');
+    for (const id of ['apBtnDraw', 'apBtnFinishDraw', 'apBtnClearRing',
+      'apBtnFitRing', 'apBtnApplyZone', 'apBtnPasteRing']) {
+      assert.ok(applicantDoc.getElementById(id), `申请者画板工具栏缺少 #${id}`);
+    }
   });
   check('登录后自动回读并渲染服务端图层', () => {
     assert.equal($('serverCount').textContent, `(${initialCount})`);
