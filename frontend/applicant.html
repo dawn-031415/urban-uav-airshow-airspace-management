@@ -50,6 +50,30 @@
       <div id="apLoginError" class="ap-error" hidden></div>
       <button type="submit" id="apBtnLogin" class="ap-primary">登录服务门户</button>
     </form>
+    <button type="button" id="apBtnShowRegister" class="ap-switch-btn">还没有账号？注册申请者账号 →</button>
+
+    <form id="apRegisterForm" class="ap-form" autocomplete="on" hidden>
+      <div class="ap-register-title">申请者注册 · 提交后由管理员审核激活</div>
+      <label for="apRegUsername">登录账号 *</label>
+      <input type="text" id="apRegUsername" autocomplete="username" placeholder="请输入账号" required>
+      <label for="apRegPassword">密码 *（至少 8 位）</label>
+      <input type="password" id="apRegPassword" autocomplete="new-password" placeholder="请输入密码" required>
+      <label for="apRegRealName">姓名 *</label>
+      <input type="text" id="apRegRealName" autocomplete="name" placeholder="请输入真实姓名" required>
+      <label for="apRegUserType">主体类型 *</label>
+      <select id="apRegUserType">
+        <option value="personal">个人申请者</option>
+        <option value="organization">单位申请者</option>
+      </select>
+      <div id="apRegOrgRow" hidden>
+        <label for="apRegOrgName">单位名称 *</label>
+        <input type="text" id="apRegOrgName" placeholder="请输入单位名称">
+      </div>
+      <div id="apRegError" class="ap-error" hidden></div>
+      <button type="submit" id="apBtnRegister" class="ap-primary">提交注册</button>
+      <button type="button" id="apBtnBackLogin" class="ap-switch-btn">← 返回登录</button>
+    </form>
+
     <div class="ap-demo">
       <div class="ap-demo-head"><b>演示申请账号</b><span>点击一键填入</span></div>
       <div class="ap-demo-list">
@@ -62,7 +86,7 @@
       </div>
     </div>
     <a class="ap-switch" href="./index.html">内部人员？前往审批工作台 →</a>
-    <p class="ap-footnote">合规预检为纯读校验，不会改变申请状态；演示坐标均为虚构值。</p>
+    <p class="ap-footnote">注册仅面向申请者，审核人员 / 管理员由系统管理员创建；合规预检为纯读校验，演示坐标均为虚构值。</p>
   </div>
 </section>
 

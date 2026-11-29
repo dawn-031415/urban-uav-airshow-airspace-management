@@ -391,3 +391,28 @@
   .review-banner { flex-wrap: wrap; }
   .review-banner .primary { width: 100%; }
 }
+
+/* 注册账号审核卡片 */
+#cRegistrationPanel[hidden] { display: none !important; }
+.reg-review-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 12px 14px; border-bottom: 1px solid var(--line-soft);
+}
+.reg-review-row:last-child { border-bottom: 0; }
+.reg-review-meta { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.reg-review-meta b { font-size: 13px; color: var(--text); }
+.reg-review-meta span { font-size: 12px; color: var(--text-2); }
+.reg-review-meta small { font-size: 11px; color: var(--muted); }
+.reg-review-actions { display: flex; gap: 8px; flex: 0 0 auto; }
+.reg-review-actions .primary,
+.reg-review-actions .ghost {
+  padding: 7px 13px; border-radius: 8px; cursor: pointer; font-size: 11px;
+}
+.reg-review-actions .primary {
+  border: 0; background: var(--success); color: #fff; font-weight: 700;
+}
+.reg-review-actions .ghost {
+  border: 1px solid var(--line-soft); background: #fff; color: var(--text-2);
+}
+.reg-review-actions .primary:hover { filter: brightness(.95); }
+.reg-review-actions .ghost:hover { border-color: var(--danger); color: var(--danger); }

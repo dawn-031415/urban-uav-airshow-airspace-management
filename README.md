@@ -102,8 +102,10 @@ docker compose exec backend python manage.py createsuperuser
 # 5. 启动前端（另开一个终端）
 cd frontend && npm install && npm run dev
 
-# Windows 也可直接双击项目根目录的 start-frontend.bat
-# 或在 frontend 目录执行 npm start（等价于 vite --open，会自动打开浏览器）
+# Windows 两种启动方式：
+#   start-frontend.bat            前台窗口；关闭该窗口会停止 Vite
+#   start-frontend-background.bat 后台常驻；关闭命令行后 Vite 继续运行
+# 后台方式用 stop-frontend-background.bat 停止，日志在 frontend/.vite-bg.log
 ```
 
 访问：
@@ -121,6 +123,10 @@ cd frontend && npm install && npm run dev
 > 显示启动指引，并**每 2 秒自动重试**（最多 5 分钟）：先开着这个页面，再启动前端服务，
 > 服务就绪后会自动跳转到登录页，无需手动刷新或点按钮。
 > 若 Vite 换了端口，可用 `index.html?dev=http://127.0.0.1:5174/` 指定跳转目标。
+
+> **页面能显示但登录报「无法连接后端（/api）：Failed to fetch」**：浏览器显示的是缓存页面，
+> 而 Vite 代理进程已退出。先双击 `start-frontend-background.bat`（或 `start-frontend.bat`）
+> 并刷新页面；若后端容器也停了，先执行 `docker compose up -d`。
 
 > **Windows 一键启动脚本 `start-frontend.bat` 必须保持纯 ASCII + CRLF 编码，且不要加 `chcp 65001`。**
 > cmd.exe 解析 UTF-8 批处理时会在多字节字符处错位，把 `echo` / `cd` 等行切碎成 `'ho'`、`'ompose'`
@@ -140,6 +146,15 @@ cd frontend && npm install && npm run dev
 
 > 演示数据中的几何坐标为虚构值，仅用于本地开发与验收。
 
+### 申请者注册与审核（2026-11-29 新增）
+
+1. 在申请者服务门户 `/applicant.html` 点击「还没有账号？注册申请者账号」，填写账号、密码（≥8 位）、
+   姓名、主体类型；单位申请者必须填写单位名称。
+2. 注册成功后账号状态为「待审核」，`is_active=False`，不能登录；登录页会提示「账号待管理员审核激活」。
+3. 管理员用 `admin01` 登录内部工作台，在「运行概览 → 注册账号审核」中激活或驳回；
+   审核结果会以站内通知写入该账号。
+4. 审核人员（reviewer）无激活权限；若需驳回原因，请在管理员点击「驳回」时填写。
+
 ## REST 接口（2026-11-09 完成）
 
 全部接口需 `Authorization: Bearer <access_token>`（登录与刷新除外）。
@@ -153,6 +168,10 @@ cd frontend && npm install && npm run dev
 | POST | `/api/auth/token/` | JWT 登录（access 2h / refresh 7d） | 公开 |
 | POST | `/api/auth/token/refresh/` | 刷新 access | 公开 |
 | GET | `/api/auth/me/` | 当前用户与角色 | 登录 |
+| POST | `/api/auth/register/` | 申请者自助注册（默认待审核，不返回令牌） | 公开 |
+| POST | `/api/auth/registration-status/` | 按账号查询注册审核进度 | 公开 |
+| GET | `/api/auth/registrations/` | 待审核 / 已驳回账号列表 | 管理员 |
+| POST | `/api/auth/registrations/{id}/review/` | 激活或驳回注册账号（`action=approve\|reject`） | 管理员 |
 | GET / POST | `/api/zones/` | 空域分区列表 / 新增 | 读登录，写审核员 |
 | GET / PUT / PATCH / DELETE | `/api/zones/{id}/` | 空域分区维护 | 写审核员 |
 | GET / POST | `/api/no-fly-zones/` | 禁飞区列表 / 新增 | 读登录，写审核员 |
@@ -257,19 +276,19 @@ docker compose exec backend python manage.py verify_demo             # 14 项模
 docker compose exec backend python manage.py verify_reference        # 43 项参考能力验收（真实库，事务回滚）
 
 cd frontend
-npm test                       # 51 项前端单测（纯函数，无需后端）
+npm test                       # 55 项前端单测（纯函数 / 源码级，无需后端）
 npm run verify:closure         # 32 项真实 HTTP 闭环（需后端运行）
 npm run verify:ui              # 18 项 jsdom UI 交互闭环（需后端运行）
 npm run verify:flow            # 20 项主流程 UI 闭环（内存后端，不写库）
 npm run verify:boot            # 8 项启动方式浏览器回归（file:// 兜底、自动跳转、登录后启动）
-npm run verify:console         # 18 项四视图 + 双门户浏览器回归（需后端）
+npm run verify:console         # 20 项四视图 + 双门户浏览器回归（需后端）
 npm run verify:portals         # 10 项双门户结构与管理员权限验收（需后端）
 npm run verify:approval        # 6 项管理员批复端到端验收（真实浏览器，会留 1 份演示申请）
 npm run verify:live-check      # 6 项实时冲突提示回归（先起 Vite 5173）
 npm run build                  # 双入口生产构建（index.html + applicant.html）
 ```
 
-> 统一门禁为 **14 条 341/341**（后端 170、前端 171；2026-11-29 修复待审批徽章后 verify:console 由 18 增至 20 项；历史 339 见测试报告 §7），固定执行顺序见
+> 统一门禁为 **14 条 352/352**（后端 177 = 100 单测 + 14 + 20 + 43；前端 175 = 55 + 20 + 18 + 32 + 8 + 6 + 20 + 10 + 6；2026-11-30 新增注册审核 7 项后端单测 + 4 项前端单测；历史 341/339 见测试报告 §7/§10），固定执行顺序见
 > `output/四人开发/test-report-本期.md` §7。另有条件脚本 `npm run verify:amap-modes`
 > （6 项高德 Key 双模式验证，A 于 2026-11-29 复跑全绿）：依赖 D 本地 `.env.local` 的有效
 > Web 端 Key + jscode，无 Key 环境必失败，因此**不纳入统一门禁**，仅作 D-R02 条件验证。
@@ -284,7 +303,7 @@ cd frontend
 npm install
 npm run dev                  # http://127.0.0.1:5173/，/api 由 Vite 代理到 8000
 npm start                    # 同上，但启动后自动打开浏览器
-npm test                     # 51 项单测
+npm test                     # 55 项单测
 npm run verify:closure       # 32 项真实 HTTP 闭环
 npm run verify:ui            # 18 项 jsdom UI 交互闭环
 npm run verify:flow          # 20 项主流程 UI 闭环（内存后端，不写库）

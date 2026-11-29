@@ -2,7 +2,7 @@
 
 - 报告编号：DAS-DEV-007（内部执行版，不替换 11 份交付文档中的 `07_测试报告.docx`）
 - 起草人：A 队长；模板建立：2026-11-28；**正式全量回归执行：2026-11-28**
-- 状态：✅ **正式执行完成，14 条命令全绿（最新 341/341），G5 判据满足**
+- 状态：✅ **正式执行完成，14 条命令全绿（最新 352/352），G5 判据满足**
 - 依据：README「验收命令」13 条；任务卡第 5.1 节「全量 12 条门禁」（条数口径差异见下）
 
 > 本报告为 T-A09 产出物，G3 阶段已回填实测基线，G5 正式执行后填入「最终执行结果」与签署。
@@ -159,3 +159,28 @@ API 流式下载、提交、管理员队列与批复、备案编号、审核记�
 - **实测**：队列 0 条显示「待审批 0」、队列 1 条显示「待审批 1」，两种场景断言均通过；
   单测 51/51、verify:flow 20/20、build 双入口成功、后端 93/14/20/43、approval 6/6（残留已清理）。
 - **基线变更**：14 条由 339/339 → **341/341**（前端 169→171，console +2）；历史 339 见 §7，标注作废。
+
+## 11. 登录常驻与申请者注册审核补充验收（2026-11-30）
+
+> 需求来源：用户反馈「关掉终端后登录功能没用了」「缺少用户注册功能」。
+> 用户拍板口径：Vite 后台常驻 + 仅申请者自助注册 + 管理员审核激活 + 最小字段。
+
+- **运行方式**：新增 `start-frontend-background.bat` / `stop-frontend-background.bat` 与
+  `frontend-bg.ps1`（纯 ASCII + CRLF），以分离进程方式运行 Vite，写 PID 与日志；
+  关闭命令行后 `127.0.0.1:5173` 仍可达，停止脚本静默处理无效 PID。
+- **后端**：新增 `/api/auth/register/`（最小字段、角色固定 applicant、`is_active=False`、
+  `registration_status=pending`）、`/api/auth/registration-status/`、
+  `/api/auth/registrations/`（管理员）、`/api/auth/registrations/{id}/review/`；
+  migration `accounts/0002_user_registration_status.py`；激活/驳回均写站内通知。
+- **前端**：申请者门户新增注册表单与状态提示；内部工作台「运行概览」新增仅管理员可见的
+  「注册账号审核」卡片；`src/views/account-review.js` 负责列表与激活/驳回。
+- **实测**：真实 HTTP 注册 → 查状态(pending) → 未激活登录 401 → 管理员列表 → 激活 →
+  查状态(approved) → 登录 200 → `/auth/me/` 角色 applicant，9 步全通过；
+  测试账号与通知已清理。
+- **回归**：后端 `test accounts compliance applications` **100/100**、`verify_demo` 14/14、
+  `verify_api` 20/20、`verify_reference` 43/43（合计 **177/177**）；前端 `npm test` **55/55**、
+  `verify:flow` 20/20、`verify:ui` 18/18、`verify:closure` 32/32、`verify:boot` 8/8、
+  `verify:approval` 6/6、`verify:console` 20/20、`verify:portals` 10/10、
+  `verify:live-check` 6/6（合计 **175/175**），`npm run build` 双入口成功。
+- **基线变更**：14 条由 341/341 → **352/352**（后端 +7 单测、前端 +4 单测）；
+  历史 341（徽章修复后）与 339 均作废但保留记录。

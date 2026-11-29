@@ -85,6 +85,9 @@ a { color: var(--ap-primary); }
   padding: 5px 9px; border: 0; background: transparent; color: var(--ap-primary);
   font-size: 12px; cursor: pointer;
 }
+.ap-error.ap-success {
+  border-color: #B9E4CB; background: #EFFAF3; color: #17683B;
+}
 .ap-error {
   margin-top: 12px; padding: 9px 12px; border-radius: 8px;
   background: #FFF1F1; color: var(--ap-danger); font-size: 12.5px;
@@ -125,6 +128,16 @@ a { color: var(--ap-primary); }
 .ap-demo-chip code { font-size: 11px; color: var(--ap-muted); }
 .ap-switch { display: inline-block; margin-top: 18px; font-size: 12.5px; text-decoration: none; }
 .ap-switch:hover { text-decoration: underline; }
+.ap-switch-btn {
+  display: inline-block; margin-top: 12px; padding: 0; border: 0;
+  background: transparent; color: var(--ap-primary); font-size: 12.5px;
+  cursor: pointer;
+}
+.ap-switch-btn:hover { text-decoration: underline; }
+.ap-register-title {
+  margin-bottom: 8px; padding-bottom: 10px; border-bottom: 1px dashed var(--ap-line);
+  font-size: 13px; font-weight: 700; color: var(--ap-primary);
+}
 .ap-footnote { margin: 16px 0 0; font-size: 11px; color: var(--ap-muted); }
 
 /* ---------------- 工作台框架 ---------------- */

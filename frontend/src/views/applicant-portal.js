@@ -277,10 +277,58 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
     $('apDetail').hidden = true;
   }
 
-  function showError(message) {
+  function showError(message, tone = 'error') {
     const box = $('apLoginError');
+    if (!box) return;
     box.textContent = message || '';
     box.hidden = !message;
+    box.className = tone === 'success' ? 'ap-error ap-success' : 'ap-error';
+  }
+
+  function showRegister(visible) {
+    const loginForm = $('apLoginForm');
+    const registerForm = $('apRegisterForm');
+    const switchButton = $('apBtnShowRegister');
+    const demo = $('apLoginView')?.querySelector('.ap-demo');
+    if (loginForm) loginForm.hidden = visible;
+    if (registerForm) registerForm.hidden = !visible;
+    if (switchButton) switchButton.hidden = visible;
+    if (demo) demo.hidden = visible;
+    showError('');
+    if (visible) {
+      const regError = $('apRegError');
+      if (regError) { regError.textContent = ''; regError.hidden = true; }
+      syncOrgRow();
+      $('apRegUsername')?.focus();
+    }
+  }
+
+  function syncOrgRow() {
+    const row = $('apRegOrgRow');
+    const input = $('apRegOrgName');
+    const organization = $('apRegUserType')?.value === 'organization';
+    if (row) row.hidden = !organization;
+    if (input) {
+      input.required = organization;
+      if (!organization) input.value = '';
+    }
+  }
+
+  async function explainLoginError(err, username) {
+    if (err?.status === 401 && username) {
+      try {
+        const info = await auth.registrationStatus(username);
+        if (info.status === 'pending') {
+          showError('账号待管理员审核激活，请审核通过后再登录');
+          return;
+        }
+        if (info.status === 'rejected') {
+          showError('注册申请已驳回，请联系管理员确认原因');
+          return;
+        }
+      } catch { /* 查询失败时退回通用错误文案 */ }
+    }
+    showError(err?.message || '登录失败，请检查账号密码与后端服务');
   }
 
   function focus() { $('apLoginUsername')?.focus(); }
@@ -698,10 +746,59 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
         $('apLoginPassword').value = '';
         await enter(user);
       } catch (err) {
-        showError(err?.message || '登录失败，请检查账号密码与后端服务');
+        await explainLoginError(err, username);
       } finally {
         btn.disabled = false;
         btn.textContent = '登录服务门户';
+      }
+    });
+
+    $('apBtnShowRegister')?.addEventListener('click', () => showRegister(true));
+    $('apBtnBackLogin')?.addEventListener('click', () => showRegister(false));
+    $('apRegUserType')?.addEventListener('change', syncOrgRow);
+    $('apRegisterForm')?.addEventListener('submit', async ev => {
+      ev.preventDefault();
+      const regError = $('apRegError');
+      const payload = {
+        username: $('apRegUsername').value.trim(),
+        password: $('apRegPassword').value,
+        real_name: $('apRegRealName').value.trim(),
+        user_type: $('apRegUserType').value,
+        org_name: $('apRegOrgName').value.trim(),
+      };
+      if (!payload.username || !payload.password || !payload.real_name) {
+        regError.textContent = '请填写账号、密码与姓名';
+        regError.hidden = false;
+        return;
+      }
+      if (payload.password.length < 8) {
+        regError.textContent = '密码至少 8 位';
+        regError.hidden = false;
+        return;
+      }
+      if (payload.user_type === 'organization' && !payload.org_name) {
+        regError.textContent = '单位申请者必须填写单位名称';
+        regError.hidden = false;
+        return;
+      }
+      regError.hidden = true;
+      const btn = $('apBtnRegister');
+      btn.disabled = true;
+      btn.textContent = '提交中…';
+      try {
+        const result = await auth.register(payload);
+        $('apRegisterForm').reset();
+        syncOrgRow();
+        showRegister(false);
+        $('apLoginUsername').value = payload.username;
+        $('apLoginPassword').value = '';
+        showError(result?.detail || '注册成功，请等待管理员审核激活后登录', 'success');
+      } catch (err) {
+        regError.textContent = err?.message || '注册失败，请稍后重试';
+        regError.hidden = false;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = '提交注册';
       }
     });
 

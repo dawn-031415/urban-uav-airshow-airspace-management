@@ -1,18 +1,20 @@
-# 接口契约（内部执行 · V1.0）
+# 接口契约（内部执行 · V1.1）
 
 > T-A02 骨架 → T-A04 部分评审 → T-A04 收尾定稿。输入：`backend/airshow/urls.py`、README「REST 接口」端点表、
 > `00_阶段计划与红线.md`、C 的 `真源对照表.md`（T-C02）、B 的 `契约入出参_B.md`（T-B04）、
 > 以及 `compliance/` 与 `applications/` 代码实测（C 侧字段）。
 > 逐条登记 method / path / 权限 / 成功码 / 错误码；**V1.0 入参与出参已全部填实**，字段明细见第 6 节。
-> 口径：以 `urls.py` 注册数为准（3 auth + 5 APIView + 8 router = 16 条），另附 README 30 行端点映射，二者不冲突、无虚构端点；
+> 口径：以 `urls.py` 注册数为准（V1.1 为 7 auth + 5 APIView + 8 router = 20 条；V1.0 历史口径为 16 条），
+> 另附 README 35 行端点映射（V1.0 为 30 行 + E31 附件下载 + E32~E35 注册审核），无虚构端点；
 > 实测发现的 3 处方法登记差异（R13/R14/R16）已在第 4 节变更记录与第 6.4 节更正。
 >
 > 版本沿革：V0.1（T-A02 骨架）→ V0.9（T-A04 部分评审：并入 C 真源对照、状态码语义核对、409 detail 实测）
-> → V1.0（T-A04 收尾：并入 B 侧全部入出参与 C 侧字段明细，状态机统一为 7 状态 / 9 条 ALLOWED）。
+> → V1.0（T-A04 收尾：并入 B 侧全部入出参与 C 侧字段明细，状态机统一为 7 状态 / 9 条 ALLOWED）
+> → V1.1（2026-11-29 增量：新增 FR-027 申请者注册与管理员审核激活，4 条 auth 端点；原判定与状态机不变）。
 
 ---
 
-## 1. 主表：urls.py 注册清单（16 条）
+## 1. 主表：urls.py 注册清单（20 条）
 
 | # | 注册类型 | View / ViewSet | Method | Path | 权限 | 成功码 | 错误码 | 入参（摘要） | 出参（摘要） |
 |---|---|---|---|---|---|---|---|---|---|
@@ -32,13 +34,17 @@
 | R14 | router | NotificationViewSet | GET / POST / PATCH + `read`/`read-all`（**无 DELETE**） | `/api/notifications/`、`/api/notifications/{id}/` | 本人；建通知仅审核员 | 200 / 201 | 400 / 401 / 403 / 404 / 405 | `title`,`content`,`level`（见 §6.2） | 分页对象 / 单条 / `{updated}` |
 | R15 | router | MaterialFileViewSet | GET / POST / DELETE | `/api/materials/`、`/api/materials/{id}/` | 登录；非 reviewer 仅本人 | 200 / 201 / 204 | 400 / 401 / 404 | multipart `file`,`code`（见 §6.2） | 分页对象 / 单条含 `sha256` |
 | R16 | router | TerrainSampleViewSet | GET / POST / DELETE + `/estimate/` | `/api/terrain-samples/`、`/api/terrain-samples/{id}/`、`/api/terrain-samples/estimate/` | 读登录；写审核员 | 200 / 201 / 204 | 400 / 401 / 403 / 404 | `lng`,`lat`,`elevation_m`（见 §6.2） | 分页对象 / 单条 / 高程估算 |
+| R17 | auth path | RegisterView | POST | `/api/auth/register/` | 公开 | 201 | 400 | `username`,`password`,`real_name`,`user_type`,`org_name`（见 §6.2.3） | `detail`,`username`,`registration_status` |
+| R18 | auth path | RegistrationStatusView | POST | `/api/auth/registration-status/` | 公开 | 200 | 400 | `username` | `status`,`status_display`,`is_active` |
+| R19 | auth path | RegistrationAdminView | GET | `/api/auth/registrations/` | 管理员 | 200 | 401 / 403 | 无请求体 | 待审核 / 已驳回账号数组 |
+| R20 | auth path | RegistrationReviewView | POST | `/api/auth/registrations/{id}/review/` | 管理员 | 200 | 400 / 401 / 403 / 404 | `action`=`approve`\|`reject`,`reason`（驳回选填） | `detail`,`id`,`username`,`registration_status`,`is_active` |
 
 > R13/R14/R16 的 Method 已按代码实测更正，原 README/骨架登记的差异见第 4 节。
-> `admin/` 为 Django 后台，不计入本契约的 16 条注册。
+> `admin/` 为 Django 后台，不计入本契约的 20 条注册（V1.0 历史口径为 16 条）。
 
 ---
 
-## 2. 附：README 端点映射（30 行）
+## 2. 附：README 端点映射（35 行）
 
 | # | 对应注册 | 方法 | 路径 | 说明 | 权限 | 成功码 | 错误码 | 入参（摘要） | 出参（摘要） |
 |---|---|---|---|---|---|---|---|---|---|
@@ -59,6 +65,10 @@
 | E15 | R11 | POST | `/api/applications/{id}/revise/` | 已驳回 / 已退回补充 → 草稿 | 本人 | 200 | 401 / 403 / 404 / 409 | 无请求体 | 完整申请对象 |
 | E16 | R11 | POST | `/api/applications/{id}/attachments/` | 上传附件（multipart，≤10MB） | 本人，仅草稿 | 201 | 400 / 401 / 403 / 404 / 409 | multipart `file`,`category` | 附件对象（§6.1） |
 | E31 | R11 | GET | `/api/applications/{id}/attachments/{attachmentId}/download/` | 附件流式下载（B-R01，不返回对象直链） | 本人或审核员 | 200 | 401 / 404 | 路径 `id`,`attachmentId` | 文件二进制流 + `X-File-Sha256`（§6.1） |
+| E32 | R17 | POST | `/api/auth/register/` | 申请者自助注册，默认待审核 | 公开 | 201 | 400 | 最小字段（§6.2.3） | `detail`,`username`,`registration_status` |
+| E33 | R18 | POST | `/api/auth/registration-status/` | 按账号查询审核进度 | 公开 | 200 | 400 | `username` | `status`,`status_display`,`is_active` |
+| E34 | R19 | GET | `/api/auth/registrations/` | 待审核 / 已驳回账号列表 | 管理员 | 200 | 401 / 403 | 无 | 账号数组（最多 100 条） |
+| E35 | R20 | POST | `/api/auth/registrations/{id}/review/` | 管理员激活 / 驳回注册 | 管理员 | 200 | 400 / 401 / 403 / 404 | `action`,`reason` | 审核结果与账号状态 |
 | E17 | R11 | GET | `/api/applications/review-queue/` | 待审核队列 | 审核员 | 200 | 401 / 403 | 列表 query | 分页对象（仅 `submitted`） |
 | E18 | R12 | GET | `/api/operation-logs/` | 操作日志 | 审核员 | 200 | 401 / 403 | `action`（包含匹配） | 分页对象 |
 | E19 | R11 | GET | `/api/applications/{id}/precheck/` | 合规预审（CMP-* + C-01~C-08 快照，纯读） | 登录 | 200 | 400 / 401 / 404 | 路径 `id` | 合规 + 空间双快照（§6.2） |
@@ -86,6 +96,7 @@
 |---|---|---|
 | B（M01/02/03/07） | R01~R03、R09、R10、R11、R12 | B 的 `契约入出参_B.md`（T-B04，2026-11-28），逐条并入 §6.1 |
 | C（M04/05/06/08/09） | R04~R08、R13~R16，以及 E10/E19 | T-C02 真源对照（判定口径，§5.2）+ `compliance/` 代码实测（字段明细，§6.2） |
+| A（FR-027 增量） | R17~R20、E32~E35 | `backend/accounts/{models,serializers,views}.py`、`backend/airshow/urls.py`（字段明细 §6.2.3） |
 
 > §6.3 统一状态机口径为 7 状态 / 9 条 ALLOWED，与 `transition.py` 代码一致；
 > B 文档第 4 节所列 5 项差异已在第 4 节变更记录逐项处理。
@@ -94,7 +105,7 @@
 
 | 项 | 结论 |
 |---|---|
-| README 端点表 30 行 vs `urls.py` 16 条注册 | 30 行是 16 条注册（含 `@action` 子动作）的展开，未发现虚构端点；本文件两表一一映射 |
+| README 端点表 30 行 vs `urls.py` 16 条注册（V1.0 历史口径） | 30 行是当时 16 条注册（含 `@action` 子动作）的展开，未发现虚构端点；V1.1 增加 E31~E35 与 R17~R20 |
 | V0.9 → V1.0 | 并入 B 侧入出参与 C 侧字段明细，状态机统一 7 状态/9 条，全部主表与映射表字段不再留空 |
 | 状态码口径 | V0.9 已核对完毕（§5.1）；409 覆盖阻断级冲突、非法状态迁移、重复审核三类 |
 | C 真源对照 | V0.9 已并入 §5.2（来源：`真源对照表.md` / T-C02） |
@@ -108,8 +119,9 @@
 | **方法登记差异 R14** | 骨架登记含 DELETE → 代码实际无 DELETE（405），另有 `/{id}/read/`、`/read-all/` 子动作，已更正 |
 | **方法登记差异 R16** | 骨架漏列 `/api/terrain-samples/estimate/`（GET/POST），已补充 |
 | 附加发现 R13 列表 | `GET /api/settings/` 返回裸数组，不走全局分页；其余列表均用 `count/next/previous/results` |
-| FR-026 申请者交互（2026-11-29） | 新增 §6.2.1 交互补充条款（选区三入口 / WGS84 口径 / 400ms 防抖实时预检 / 红黄绿展示映射），不改主表 16 条与映射 30 行；`fr-trace.md` 同日回填 |
+| FR-026 申请者交互（2026-11-29，V1.0 历史） | 新增 §6.2.1 交互补充条款（选区三入口 / WGS84 口径 / 400ms 防抖实时预检 / 红黄绿展示映射），当时不改主表 16 条与映射 30 行；`fr-trace.md` 同日回填 |
 | T-C07 决策（2026-11-29） | A 采纳方案 B：判定维持 75/55/30；`highRiskThreshold` / `mediumRiskThreshold` 标为展示/预留键，见 §6.2 R04/E22；`rules.py` 判定逻辑零改动 |
+| **V1.0 → V1.1（2026-11-29）** | 新增 FR-027 申请者自助注册与管理员审核激活：主表 16→20 条（R17~R20），映射 31→35 行（E32~E35）；判定口径、状态机、既有 16 条端点均不变 |
 
 ---
 
@@ -192,7 +204,7 @@
 
 ### 6.2.1 FR-026 申请者选区交互（V1.0 补充，2026-11-29）
 
-本小节为交互层补充条款，**不改主表 16 条、端点映射 31 行（B-R01 新增 E31，本补充未增删）与 §6.2 各端点的入出参定义**。
+本小节为 V1.0 交互层补充条款，**当时不改主表 16 条、端点映射 30 行（B-R01 新增 E31 后为 31 行），也未改 §6.2 各端点的入出参定义**；V1.1 新增的 R17~R20 / E32~E35 见 §6.2.3。
 
 - **入口**：申请者服务门户 `/applicant.html` 的「新建申请」面板提供三种选区入口——默认矩形环、画板逐点绘制（单击加点 / 双击结束）、粘贴 GeoJSON 顶点环；可叠加参考图层（空域分区、禁飞区）辅助定位。内部工作台的区域登记画板（FR-026 原范围）保持不变。
 - **坐标口径**：提交给后端的 `geom` 一律为 WGS84 / EPSG:4326 的 Polygon/MultiPolygon；高德模式下选区坐标先经 GCJ-02 → WGS84 转换，无 Key 时降级为自绘经纬度坐标画板（grid），不加载外部底图。
@@ -202,7 +214,16 @@
 
 ### 6.2.2 B2-04 外部对接预留（V1.0 补充，2026-11-29）
 
-公安报备（M09）与跨区会签目前只输出 `checklist` / `route.countersignDepts` 等规则建议，**未实现真实政务对接、不新增端点**。字段映射与扩展位见 `output/四人开发/B2-04_外部对接预留方案.md`；本补充条款不改主表 16 条与映射 31 行，不改判定真源 `backend/compliance/rules.py` 与 7 状态 / 9 条迁移；`filing_no` 仅为本项目内部备案编号，不代表外部报备回执。
+公安报备（M09）与跨区会签目前只输出 `checklist` / `route.countersignDepts` 等规则建议，**未实现真实政务对接、不新增端点**。字段映射与扩展位见 `output/四人开发/B2-04_外部对接预留方案.md`；本补充条款不改 V1.0 主表 16 条与映射 31 行，不改判定真源 `backend/compliance/rules.py` 与 7 状态 / 9 条迁移；`filing_no` 仅为本项目内部备案编号，不代表外部报备回执。
+
+### 6.2.3 FR-027 申请者注册与管理员审核激活（V1.1 增量，2026-11-29）
+
+- **范围**：仅申请者自助注册；角色固定 `applicant`、主体类型限 `personal` / `organization`。审核人员 / 管理员仍由 `seed_demo` / Django 后台创建，公开注册不能提权。
+- **最小字段（R17 / E32）**：`username`（唯一）、`password`（≥8 位，写库前 `set_password`）、`real_name`、`user_type`；`user_type=organization` 时 `org_name` 必填，个人类型强制清空 `org_name`。不采集手机号 / 信用代码 / 邮箱，不接验证码服务。
+- **激活口径**：新账号 `is_active=False`、`registration_status=pending`，不返回 JWT；登录 401 时前端调用 R18 / E33 查询状态，展示「待审核」或「已驳回」。管理员经 R19 / E34 查看列表，R20 / E35 执行 `approve`（`is_active=True`、状态 `approved`）或 `reject`（保持停用、状态 `rejected`、可带 `reason`）。审核员调用 R19/R20 返回 403。
+- **通知**：注册成功时向全部在册管理员写入 WARN 通知；审核完成后向申请者写入 SUCCESS / WARN 通知，走 FR-015 既有站内通知，不新增通知模型。
+- **数据兼容**：`accounts.User.registration_status` 默认 `approved`，迁移 `accounts/0002_user_registration_status.py` 保证历史账号与 seed 账号无需逐条改写；不改变 FR-001 JWT 与 FR-002 角色判定。
+- **验收**：`test accounts`（7/7）、`test compliance applications`（回归）、`verify:portals`、`verify:console` 与后台 HTTP 实测；前端注册表单 / 状态提示 / 管理员审核卡片均有可视落点。
 
 ### 6.3 状态机与权限口径（7 状态 / 9 条 ALLOWED）
 

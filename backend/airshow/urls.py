@@ -5,6 +5,10 @@
 - /api/auth/token/              JWT 登录
 - /api/auth/token/refresh/      JWT 刷新
 - /api/auth/me/                 当前用户
+- /api/auth/register/           申请者自助注册（默认待审核）
+- /api/auth/registration-status/ 注册审核进度查询
+- /api/auth/registrations/      管理员查看待审核注册
+- /api/auth/registrations/<id>/review/ 管理员激活 / 驳回
 - /api/                         DRF 路由根目录
 """
 from django.conf import settings
@@ -15,7 +19,8 @@ from rest_framework.routers import DefaultRouter
 from rest_framework_simplejwt.views import (TokenObtainPairView,
                                             TokenRefreshView)
 
-from accounts.views import MeView
+from accounts.views import (MeView, RegisterView, RegistrationAdminView,
+                            RegistrationReviewView, RegistrationStatusView)
 from airspace.views import AirspaceZoneViewSet, NoFlyZoneViewSet
 from applications.views import FlightApplicationViewSet
 from audit.views import OperationLogViewSet
@@ -45,6 +50,13 @@ urlpatterns = [
     path("api/auth/token/refresh/", TokenRefreshView.as_view(),
          name="token_refresh"),
     path("api/auth/me/", MeView.as_view(), name="me"),
+    path("api/auth/register/", RegisterView.as_view(), name="register"),
+    path("api/auth/registration-status/", RegistrationStatusView.as_view(),
+         name="registration-status"),
+    path("api/auth/registrations/", RegistrationAdminView.as_view(),
+         name="registration-admin"),
+    path("api/auth/registrations/<int:pk>/review/",
+         RegistrationReviewView.as_view(), name="registration-review"),
     path("api/rules/", RulesMetadataView.as_view(), name="rules-metadata"),
     path("api/precheck/", PrecheckView.as_view(), name="precheck"),
     path("api/dashboard/", DashboardView.as_view(), name="dashboard"),

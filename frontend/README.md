@@ -47,12 +47,12 @@ npm run dev                 # 内部工作台 http://127.0.0.1:5173/
 | `npm start` | 同上，启动后自动打开浏览器 |
 | `npm run build` | 产出 `dist/` |
 | `npm run preview` | 预览构建产物（4173） |
-| `npm test` | 51 项纯函数 / 源码级单测（坐标 / 几何 / 载荷 / HTTP 客户端 / 申请单 / 双门户路由 / 四类错误提示） |
+| `npm test` | 55 项纯函数 / 源码级单测（坐标 / 几何 / 载荷 / HTTP 客户端 / 申请单 / 双门户路由 / 四类错误提示 / 注册与审核端点） |
 | `npm run verify:closure` | 32 项真实 HTTP 闭环（需后端运行） |
 | `npm run verify:ui` | 18 项 jsdom UI 交互闭环（需后端运行） |
 | `npm run verify:flow` | 20 项申请主流程 UI 闭环（内存后端，不写库） |
 | `npm run verify:boot` | 8 项启动方式浏览器回归（file:// 兜底、自动跳转、登录后启动，不写库） |
-| `npm run verify:console` | 18 项四视图 + 双门户浏览器回归（需后端；概览 / 预审 / 大屏 / 角色守卫 / 申请者门户），并实拍预览图到 `output/界面预览/` |
+| `npm run verify:console` | 20 项四视图 + 双门户浏览器回归（需后端；概览 / 预审 / 大屏 / 角色守卫 / 申请者门户），并实拍预览图到 `output/界面预览/` |
 | `npm run verify:portals` | 10 项双门户结构与管理员权限验收（jsdom + 真实后端只读探测） |
 | `npm run verify:approval` | 6 项管理员批复端到端验收（真实浏览器点击「批复通过」，需后端，会留 1 份已批复演示申请） |
 | `npm run capture:flow` | Edge headless 实拍内部审批流程预览（需 dev server + 后端） |
@@ -133,7 +133,7 @@ frontend/
 │       ├── flow.js                # 申请审核主流程视图（含四种审核决定）
 │       ├── console.js             # 运行概览 + 独立合规预审报告
 │       └── command.js             # 指挥中心大屏（自绘经纬度网格，非地图产品）
-├── tests/                         # 51 项 node:test 单测（含 T-D04 边界与 T-D07 提示断言）
+├── tests/                         # 55 项 node:test 单测（含 T-D04 边界、T-D07 提示与注册审核断言）
 ├── scripts/
 │   ├── verify-closure.mjs         # 真实 HTTP 闭环
 │   ├── verify-ui.mjs              # jsdom UI 交互闭环
@@ -243,12 +243,12 @@ SHA-256，运行时规则配置仅审核人员 / 管理员可写，申请者看�
 
 | 项目 | 结果 |
 |---|---|
-| `npm test` | 51 / 51（33 基线 → 37 → 47 T-D04 → 51 T-D07） |
+| `npm test` | 55 / 55（33 基线 → 37 → 47 T-D04 → 51 T-D07 → 55 注册审核） |
 | `npm run verify:closure` | 32 / 32（登录、读取、新增、修改、权限 403、刷新、删除、无残留） |
 | `npm run verify:ui` | 18 / 18（jsdom 模拟绘制 → 填表 → 提交 → 真实落库 → 回读渲染 → 登出；自建自清） |
 | `npm run verify:flow` | 20 / 20（申请主流程全链路，含 409 阻断与审核意见校验） |
 | `npm run verify:boot` | 8 / 8（真实浏览器：file:// 兜底、自动跳转、登录后启动、四导航登录闭环） |
-| `npm run verify:console` | 18 / 18（四视图真实浏览器：概览 / 预审 / 大屏 / 视图互斥 / 地图恢复 / 双门户；`CONSOLE_SHOTS=0` 可关截图） |
+| `npm run verify:console` | 20 / 20（四视图真实浏览器：概览 / 预审 / 大屏 / 视图互斥 / 地图恢复 / 双门户；`CONSOLE_SHOTS=0` 可关截图） |
 | `npm run verify:portals` | 10 / 10（双门户结构与管理员权限） |
 | `npm run verify:approval` | 6 / 6（管理员批复端到端，会留 1 份演示申请） |
 | `npm run build` | T-D01 基线：成功、双入口产出、31 模块；T-D09 待 G4 后统一重跑 |

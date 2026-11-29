@@ -17,6 +17,11 @@ class User(AbstractUser):
         PERSONAL = "personal", "个人"
         ORGANIZATION = "organization", "单位"
 
+    class RegistrationStatus(models.TextChoices):
+        PENDING = "pending", "待审核"
+        APPROVED = "approved", "已激活"
+        REJECTED = "rejected", "已驳回"
+
     real_name = models.CharField("姓名", max_length=50)
     role = models.CharField("角色", max_length=16,
                             choices=Role.choices, default=Role.APPLICANT)
@@ -28,6 +33,11 @@ class User(AbstractUser):
                                    blank=True, null=True, unique=True)
     phone = models.CharField("手机号", max_length=20,
                              blank=True, null=True, unique=True)
+    registration_status = models.CharField(
+        "注册审核状态", max_length=12,
+        choices=RegistrationStatus.choices,
+        default=RegistrationStatus.APPROVED,
+    )
 
     class Meta:
         db_table = "accounts_user"

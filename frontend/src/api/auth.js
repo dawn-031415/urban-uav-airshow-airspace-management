@@ -10,6 +10,16 @@ export function createAuthService(client, storage) {
       return data;
     },
     me() { return client.get('/auth/me/'); },
+    register(payload) {
+      return client.post('/auth/register/', payload, { auth: false });
+    },
+    registrationStatus(username) {
+      return client.post('/auth/registration-status/', { username }, { auth: false });
+    },
+    registrationList() { return client.get('/auth/registrations/'); },
+    reviewRegistration(id, action, reason = '') {
+      return client.post(`/auth/registrations/${id}/review/`, { action, reason });
+    },
     logout() { storage.clear(); },
     isLoggedIn() { return Boolean(storage.getAccess()); },
   };
