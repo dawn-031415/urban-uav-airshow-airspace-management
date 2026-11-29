@@ -107,6 +107,8 @@
 | **方法登记差异 R14** | 骨架登记含 DELETE → 代码实际无 DELETE（405），另有 `/{id}/read/`、`/read-all/` 子动作，已更正 |
 | **方法登记差异 R16** | 骨架漏列 `/api/terrain-samples/estimate/`（GET/POST），已补充 |
 | 附加发现 R13 列表 | `GET /api/settings/` 返回裸数组，不走全局分页；其余列表均用 `count/next/previous/results` |
+| FR-026 申请者交互（2026-11-29） | 新增 §6.2.1 交互补充条款（选区三入口 / WGS84 口径 / 400ms 防抖实时预检 / 红黄绿展示映射），不改主表 16 条与映射 30 行；`fr-trace.md` 同日回填 |
+| T-C07 决策（2026-11-29） | A 采纳方案 B：判定维持 75/55/30；`highRiskThreshold` / `mediumRiskThreshold` 标为展示/预留键，见 §6.2 R04/E22；`rules.py` 判定逻辑零改动 |
 
 ---
 
@@ -174,7 +176,7 @@
 
 ### 6.2 C 侧（M04/05/06/08/09，来源 T-C02 + `compliance/` 代码实测）
 
-- **R04 / E22 `GET /api/rules/`**：无请求体；出 `version`,`config`（12 键，含 `timeSlotMinutes`,`slotSoftLockMinutes`,`timeSafetyBufferMinutes`,`verticalSafetyBufferMeters`,`legalLeadHours`,`legalCutoffHour`,`recommendedLeadWorkingDays`,`highRiskThreshold`,`mediumRiskThreshold`,`maxFormationCount`,`maxAudience`,`materialLimitMb`）,`materials`（9 项 `{code,name,level}`）,`riskWeights`{scale,audience,altitude,night,sensitivity},`strictness`,`zoneLabels`,`legacyZoneTypeMap`,`ruleCatalog`（16 项 `{ruleId,category,title}`）,`textGap`；错 401。
+- **R04 / E22 `GET /api/rules/`**：无请求体；出 `version`,`config`（12 键，含 `timeSlotMinutes`,`slotSoftLockMinutes`,`timeSafetyBufferMinutes`,`verticalSafetyBufferMeters`,`legalLeadHours`,`legalCutoffHour`,`recommendedLeadWorkingDays`,`highRiskThreshold`,`mediumRiskThreshold`,`maxFormationCount`,`maxAudience`,`materialLimitMb`）,`materials`（9 项 `{code,name,level}`）,`riskWeights`{scale,audience,altitude,night,sensitivity},`strictness`,`zoneLabels`,`legacyZoneTypeMap`,`ruleCatalog`（16 项 `{ruleId,category,title}`）,`textGap`；错 401。**T-C07 方案 B（A 决策 2026-11-29）**：`highRiskThreshold` / `mediumRiskThreshold` 为**展示/预留键**，当前不参与风险分级；分级维持 `risk_score()` 的 `CRITICAL ≥75 / HIGH ≥55 / MEDIUM ≥30`。
 - **R05 / E23 `POST /api/precheck/`**：JSON 对象（或包在 `payload` 键下）；**必填** `organizer`/`organization`(≥2 字符)、`title`/`activityName`(≥2 字符)、`startTime`/`start_time`、`endTime`/`end_time`；选填 `geom`（GeoJSON Polygon/MultiPolygon，兼容 `flight_area`；缺省按 `centerLng`/`centerLat`+`widthLng`/`heightLat` 生成矩形）,`centerLng/Lat`,`altLower/altUpper`,`takeoffGroundElevation`,`terrainElevation`,`formationCount`,`expectedAudience`,`isNight`,`takeoffLng/Lat`,`uavCategory`,`maxTakeoffWeightKg`,`maxSpeedMs`,`materials[]`,`notes`。出参 `normalized`,`computed`{center,areaM2,height,altitudeRange,strictestZone,strictness,takeoffZones,areaZones,allZones,inferredCategory,effectiveCategory,legalDeadline,leadHours,hoursToDeadline},`risk`{score,level,levelName,factors},`route`{slaWorkingDays,countersignDepts,needOnsiteInspection,pathName},`findings`[{ruleId,category,level,title,legalBasis,advice,evidence}],`checklist`,`overallLevel`(BLOCK/WARN/PASS),`hasBlock`,`hasWarn`,`ruleVersion`,`elapsedMs`,`slot`{capacity,occupied,available,blocked,conflicts[]}；错 400 非 JSON/字段校验，401。
 - **R06 / E24 `GET /api/dashboard/`**：无入参（非 reviewer 仅本人数据）；出 `generatedAt`,`kpis`{total,pending,approved,returned,highRisk,averageRisk,upcoming7d,zones,noFlyZones,unreadNotifications,materials,terrainSamples},`statusDistribution`,`riskDistribution`,`upcoming`[{id,title,applicationNo,startTime,status,riskLevel,riskScore}],`approvalRate`；错 401。
 - **R07 / E25 `GET /api/analytics/`**：无入参；出 `trend`[{date,count}],`riskDistribution`,`airspaceUtilization`[{code,name,used,capacity,percent,color}]（**FR-021 独立断言点**，见 C 分支 `verify_reference.py:176`）,`heatmap`[{date,cells}],`generatedAt`；错 401。
@@ -185,6 +187,16 @@
 - **R16 / E30 `/api/terrain-samples/`**：GET list query `page`,`page_size` → 分页对象[{id,name,lng,lat,elevation_m,source,created_at}]；POST 必填 `lng`,`lat`,`elevation_m`，选填 `name`,`source`（写需 reviewer）→ 201；DELETE `/{id}/`（reviewer）→ 204；`GET|POST /estimate/` 必填 `lng`,`lat`(float) → `{lng,lat,elevationM,source,samples,nearest?}`（无样本时 `elevationM=0.0`,`source="DEFAULT"`,`samples=0`）；错 400/401/403/404。
 - **E10 `GET /api/applications/{id}/conflicts/`**：路径 `id`（按权限过滤），无 query；出 `level`("none"/"warning"/"blocking"),`blocked`,`checked_at`(ISO/null),`items`[{code:C-01~C-08,level,message,ref_type:`nofly_zone`/`application`/`airspace_zone`,ref_id,ref_name}],`rule_version`("v1")；错 400 缺 `flight_area`、401、404。
 - **E19 `GET /api/applications/{id}/precheck/`**：路径 `id`；出 E10 全部字段 + `normalized`,`computed`,`risk`,`route`,`findings`,`checklist`,`overallLevel`,`hasBlock`,`hasWarn`,`ruleVersion`,`elapsedMs`,`slot`,`applicationId`,`applicationNo`,`spatialConflict`；兼容别名 `level`(pass/warning/blocking),`blocked`,`checked_at`,`rule_version`,`materials`(=checklist),`recommendation`{sla_working_days,...},`conflict`(=spatialConflict)；错 400/401/404。
+
+### 6.2.1 FR-026 申请者选区交互（V1.0 补充，2026-11-29）
+
+本小节为交互层补充条款，**不改主表 16 条、端点映射 30 行与 §6.2 各端点的入出参定义**。
+
+- **入口**：申请者服务门户 `/applicant.html` 的「新建申请」面板提供三种选区入口——默认矩形环、画板逐点绘制（单击加点 / 双击结束）、粘贴 GeoJSON 顶点环；可叠加参考图层（空域分区、禁飞区）辅助定位。内部工作台的区域登记画板（FR-026 原范围）保持不变。
+- **坐标口径**：提交给后端的 `geom` 一律为 WGS84 / EPSG:4326 的 Polygon/MultiPolygon；高德模式下选区坐标先经 GCJ-02 → WGS84 转换，无 Key 时降级为自绘经纬度坐标画板（grid），不加载外部底图。
+- **实时提示链路**：选区几何或表单变化后 400ms 防抖调用 **R05 / E23 `POST /api/precheck/`**；前端 `normalizeComplianceResult()` 读取 `overallLevel` 与 `findings[].level`（`PASS` / `WARN` / `BLOCK`），映射为绿/黄/红提示。判定唯一真源是 `backend/compliance/rules.py`，前端只做归一化与展示，不复制任何 CMP 规则。
+- **边界**：`POST /api/precheck/` 按设计不返回 `spatialConflict`（仅 E19 申请级预检返回），绘制中不使用该字段；`slot.conflicts` 无 `level`/`advice`，不对容量临近显示黄色，也不以 `slot.blocked` 标色（用户 2026-11-28 确认）。实时提示全程不落库、不改变申请状态。
+- **验收**：`verify:live-check`（6/6，ZONE-A 合法 / 越界 CMP-ZONE-001 / 禁飞区 CMP-ZONE-002 / 清空隐藏）、`verify:console`（18/18）、`verify:portals`（10/10）、`npm test`（51/51）。详见 `fr-trace.md` 的 FR-026 行与 `地图选区改造/01_D_实时提示完成记录.md`。
 
 ### 6.3 状态机与权限口径（7 状态 / 9 条 ALLOWED）
 

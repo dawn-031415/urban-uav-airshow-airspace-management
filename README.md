@@ -451,6 +451,9 @@ PostGIS 架构、JWT、状态机、C-01~C-08 空间冲突检测与高德适配�
   `legalCutoffHour 12`、`highRiskThreshold 70`、`mediumRiskThreshold 45`、
   `maxFormationCount 1500`、`maxAudience 50000`、`materialLimitMb 20`；
   `/api/settings/` 写入后覆盖 `DEFAULT_CONFIG`，后续预审立即生效。
+  例外（T-C07 方案 B，A 决策 2026-11-29）：`highRiskThreshold` /
+  `mediumRiskThreshold` 为展示/预留键，暂不参与分级；风险等级仍按上方
+  `75/55/30` 硬编码口径判定。
 - **纯读预审**：`POST /api/precheck/` 不落库、不改状态；提交时服务端重跑并写入
   `precheck_json`，前端只负责展示。旧 `applications.services.precheck.run()` 保留在仓库
   但已从主流程移除，避免两套规则并行。

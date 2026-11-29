@@ -36,7 +36,7 @@
 | FR-023 | 独立合规预审报告页 | M09 | `frontend/src/views/console.js` renderPrecheckReport；`frontend/src/views/applicant-portal.js` renderReport；后端 PrecheckView | `verify:console` | 已覆盖 | — | — |
 | FR-024 | 四视图框架与 JWT 会话 | M10 | `frontend/src/main.js` VIEWS/PANEL_IDS/setView；`frontend/src/api/http.js` Bearer/401 refresh；`frontend/src/roles.js` | `verify:portals`、`verify:console`、`npm test`、`verify:boot` | 已覆盖 | — | — |
 | FR-025 | 双模式地图适配 | M10 | `frontend/src/map/adapter.js` initAdapter；`frontend/src/map/amap.js`；`frontend/src/map/grid.js`；`frontend/src/geo/coord.js` gcj02ToWgs84 | `npm test`（D 分支 `boundary.test.js:194` mock adapter） | **已覆盖** | D 分支用 mock adapter 补 amap/grid 模式切换断言（GAP-04 已核销） | D |
-| FR-026 | 区域登记选区画板 | M10 | `frontend/src/map/area-picker.js`；`frontend/src/views/flow.js` createAreaPicker；`frontend/src/api/applications.js` parseRingInput | `npm test`、`test applications`、`verify:closure`、`verify:ui` | 已覆盖 | — | — |
+| FR-026 | 区域登记选区画板 + 申请者选区交互 | M10 | `frontend/src/map/area-picker.js`；`frontend/src/views/flow.js` createAreaPicker；`frontend/src/views/applicant-portal.js`（applyRing / scheduleLiveCheck / runLiveCheck / renderLiveFindings）；`frontend/src/map/adapter.js` + `grid.js` + `amap.js`（三入口 / 参考图层 / 无 Key 降级）；`frontend/src/geo/coord.js`；`frontend/src/api/applications.js` parseRingInput / precheck；后端判定真源 `backend/compliance/rules.py`（前端只归一化展示） | `npm test`、`test applications`、`verify:closure`、`verify:ui`、`verify:live-check`、`verify:console`、`verify:portals` | 已覆盖 | 2026-11-29 补申请者门户交互：几何变化后 400ms 防抖调 `POST /api/precheck/`，按 `findings[].level` 红/黄/绿展示；`verify:live-check` 6/6 实测；判定仍走后端唯一真源，不复制规则 | A / D |
 
 **统计**：已覆盖 26 条 / 待补 0 条 / 范围外 0 条；26 条均有明确代码落点。
 > 2026-11-28 更新：原 4 条待补（FR-017/018/021/025）已由 B/C/D 分支补测核销，详见第 2 节缺口清单。
@@ -68,3 +68,4 @@
 | FR 编号口径 | FR-001~FR-026（26 条），不是旧表 FR-01~FR-38 |
 | 状态口径 | 只用「已覆盖 / 待补 / 范围外」；待补项必须有缺口说明 |
 | 不改动范围 | 不改 `02` 号需求规格说明书、不改 `output/软件工程全套文档/` 下任何文件 |
+| FR-026 申请者交互（2026-11-29） | 已把申请者门户选区绘制/粘贴、400ms 防抖实时预检、红/黄/绿展示映射写入本表与 `api-contract.md` §6.2.1；实测 `verify:live-check` 6/6、`verify:console` 18/18；判定真源仍是 `rules.py`，前端不复制规则 |
