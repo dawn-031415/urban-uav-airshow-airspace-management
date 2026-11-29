@@ -23,6 +23,10 @@ local_settings.py
 .env.*
 !.env.example
 
+# ---- 生产 TLS 证书（B2-01/B2-09）：证书与私钥不入库 ----
+/nginx/certs/*
+!/nginx/certs/.gitkeep
+
 # ---- 编辑器 / 系统 ----
 .idea/
 .vscode/

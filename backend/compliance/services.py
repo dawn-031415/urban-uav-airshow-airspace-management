@@ -339,3 +339,24 @@ def sha256_of(uploaded_file) -> str:
         digest.update(chunk)
     uploaded_file.seek(0)
     return digest.hexdigest()
+
+
+def validate_upload(uploaded) -> str | None:
+    """上传白名单校验（B2-09）；返回 None 表示通过，否则返回错误信息。
+
+    MIME 与扩展名双校验，配置见 settings.UPLOAD_ALLOWED_MIME / _EXT。
+    已知边界：部分浏览器会把 .docx 报成 application/octet-stream，
+    此时扩展名在白名单即放行（仍由后端记录真实 mime_type）。
+    """
+    from django.conf import settings
+
+    ext = (uploaded.name.rsplit(".", 1)[-1] if "." in uploaded.name else "").lower()
+    mime = (getattr(uploaded, "content_type", "") or "").split(";", 1)[0].strip().lower()
+    ext_ok = bool(ext) and ext in settings.UPLOAD_ALLOWED_EXT
+    mime_ok = mime in settings.UPLOAD_ALLOWED_MIME
+    generic = mime in ("application/octet-stream", "")
+    if not ext_ok:
+        return "文件扩展名不在允许列表"
+    if not mime_ok and not generic:
+        return "文件 MIME 类型不在允许列表"
+    return None

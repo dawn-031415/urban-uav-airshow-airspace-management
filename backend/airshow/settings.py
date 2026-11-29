@@ -25,7 +25,16 @@ elif not SECRET_KEY or SECRET_KEY.upper().startswith(("REPLACE_WITH", "CHANGE_ME
         "DJANGO_SECRET_KEY 未设置或仍为占位符：生产环境（DJANGO_DEBUG=0）必须配置强随机密钥。"
     )
 
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "0.0.0.0", "*"] if DEBUG else []
+# 生产化 P2（B2-01）：开发环境保持宽松；生产（DEBUG=0）必须从 DJANGO_ALLOWED_HOSTS
+# （逗号分隔）注入主机名，缺省为空列表会在请求时返回 400 DisallowedHost。
+if DEBUG:
+    ALLOWED_HOSTS = ["localhost", "127.0.0.1", "0.0.0.0", "*"]
+else:
+    ALLOWED_HOSTS = [
+        host.strip()
+        for host in os.environ.get("DJANGO_ALLOWED_HOSTS", "").split(",")
+        if host.strip()
+    ]
 
 
 # Application definition
@@ -127,6 +136,39 @@ STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_URL = "media/"
 MEDIA_ROOT = BASE_DIR / "media"
 
+# 附件存储对象化（B2-02）：可切换 STORAGES。
+# - 默认 local：FileSystemStorage，DEBUG=1 本地上传下载行为不变。
+# - 生产 s3：django-storages 的 S3 后端兼容 MinIO/S3，凭据与端点全部读环境变量，
+#   代码里不写任何厂商密钥。下载统一经 API 流式返回，不暴露存储桶直链。
+STORAGE_BACKEND = os.environ.get("STORAGE_BACKEND", "local").strip().lower()
+if STORAGE_BACKEND == "s3":
+    STORAGES = {
+        "default": {
+            "BACKEND": "storages.backends.s3.S3Storage",
+            "OPTIONS": {
+                "bucket_name": os.environ.get("S3_BUCKET_NAME", ""),
+                "endpoint_url": os.environ.get("S3_ENDPOINT_URL", ""),
+                "access_key": os.environ.get("S3_ACCESS_KEY", ""),
+                "secret_key": os.environ.get("S3_SECRET_KEY", ""),
+                "region_name": os.environ.get("S3_REGION_NAME", "us-east-1"),
+                "default_acl": None,
+                "querystring_auth": False,  # 统一走 API 下载，不签发对象直链
+            },
+        },
+        "staticfiles": {
+            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+        },
+    }
+else:
+    STORAGES = {
+        "default": {
+            "BACKEND": "django.core.files.storage.FileSystemStorage",
+        },
+        "staticfiles": {
+            "BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage",
+        },
+    }
+
 FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024  # 10MB
 DATA_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 
@@ -162,8 +204,42 @@ SIMPLE_JWT = {
 
 # CORS（前端 Vite 开发服务器）
 
-CORS_ALLOWED_ORIGINS = [
-    "http://localhost:5173",
-    "http://127.0.0.1:5173",
-]
+if DEBUG:
+    # 开发环境：Vite 本地联调白名单，保持现状。
+    CORS_ALLOWED_ORIGINS = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ]
+    CSRF_TRUSTED_ORIGINS = []
+else:
+    # 生产化安全收尾（B2-09）：CORS / CSRF 只认环境变量白名单，禁止通配符。
+    _cors = os.environ.get("CORS_ALLOWED_ORIGINS", "")
+    CORS_ALLOWED_ORIGINS = [o.strip() for o in _cors.split(",") if o.strip()]
+    if "*" in CORS_ALLOWED_ORIGINS:
+        raise RuntimeError("生产环境 CORS_ALLOWED_ORIGINS 禁止使用通配符 *")
+    # CSRF 可信来源同源收紧；缺省跟随 CORS 白名单。
+    _csrf = os.environ.get("CSRF_TRUSTED_ORIGINS", _cors)
+    CSRF_TRUSTED_ORIGINS = [o.strip() for o in _csrf.split(",") if o.strip()]
 CORS_ALLOW_CREDENTIALS = True
+
+# 上传白名单（B2-09）：MIME 与扩展名双白名单；超尺寸 / 非白名单类型返回 400。
+# 默认覆盖回归使用的 text/plain 与常见材料类型；生产可按需收紧。
+_DEFAULT_UPLOAD_MIME = (
+    "text/plain,application/pdf,"
+    "application/msword,"
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document,"
+    "application/vnd.ms-excel,"
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,"
+    "image/jpeg,image/png"
+)
+UPLOAD_ALLOWED_MIME = {
+    m.strip()
+    for m in (os.environ.get("UPLOAD_ALLOWED_MIME") or _DEFAULT_UPLOAD_MIME).split(",")
+    if m.strip()
+}
+UPLOAD_ALLOWED_EXT = {
+    e.strip().lower().lstrip(".")
+    for e in (os.environ.get("UPLOAD_ALLOWED_EXT") or
+              "txt,pdf,doc,docx,xls,xlsx,jpg,jpeg,png").split(",")
+    if e.strip()
+}

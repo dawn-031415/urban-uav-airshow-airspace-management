@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 from django.db.models import Q
+from django.http import FileResponse
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -193,6 +194,9 @@ class MaterialFileViewSet(viewsets.ModelViewSet):
         limit_mb = services.runtime_config().get("materialLimitMb", 20)
         if uploaded.size > limit_mb * 1024 * 1024:
             raise ValidationError({"file": f"文件超过 {limit_mb}MB 限制"})
+        type_error = services.validate_upload(uploaded)
+        if type_error:
+            raise ValidationError({"file": type_error})
         serializer = self.get_serializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         obj = serializer.save()
@@ -200,6 +204,26 @@ class MaterialFileViewSet(viewsets.ModelViewSet):
                    request=request, detail={"code": obj.code, "sha256": obj.sha256})
         return Response(self.get_serializer(obj).data,
                         status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["get"], url_path="download")
+    def download(self, request, pk=None):
+        """经 API 流式返回附件内容，避免暴露对象存储直链（B2-02）。
+
+        权限复用 get_queryset：未登录 401，非本人且非审核员 404。
+        """
+        obj = self.get_object()  # 走 get_queryset 过滤，越权返回 404
+        try:
+            handle = obj.file.open("rb")
+        except (OSError, ValueError):
+            raise ValidationError({"file": "文件在存储后端不可读"})
+        resp = FileResponse(
+            handle,
+            content_type=obj.mime_type or "application/octet-stream",
+            as_attachment=True,
+            filename=obj.original_name,
+        )
+        resp["X-File-Sha256"] = obj.sha256
+        return resp
 
 
 class TerrainSampleViewSet(viewsets.ModelViewSet):
