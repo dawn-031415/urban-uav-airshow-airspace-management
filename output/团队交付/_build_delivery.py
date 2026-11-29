@@ -9,8 +9,8 @@ import zipfile
 ROOT = Path(__file__).resolve().parent.parent.parent
 OUT = ROOT / "output" / "团队交付"
 OUT.mkdir(parents=True, exist_ok=True)
-# 默认生成当日新包；旧 20261117 包保留不覆盖，可用环境变量改日期重跑
-STAMP = os.environ.get("DELIVERY_STAMP", "20261129")
+# 默认生成当日新包；旧 20261117 / 20261129 包保留不覆盖，可用环境变量改日期重跑
+STAMP = os.environ.get("DELIVERY_STAMP", "20261130")
 SRC_ZIP = OUT / f"drone-airspace-system_源码_{STAMP}.zip"
 DOC_ZIP = OUT / f"软件工程全套文档_{STAMP}.zip"
 GUIDE = OUT / "团队接手与本地部署说明.md"
@@ -86,7 +86,7 @@ pause
 
 GUIDE_TEXT = """# 团队接手与本地部署说明
 
-> 交付日期：2026-11-29 ｜ 版本：V1.2（对应 `main @ 8a2a16e`，含第2批、地图选区、B-R01/C-R01、剩余任务书与 A 复核收尾）
+> 交付日期：2026-11-30 ｜ 版本：V1.3（对应 `main @ eb8750f`，含第2批、地图选区、B-R01/C-R01、D-R02 返工合入、剩余任务书与 A 复核收尾）
 > 适用对象：需要拿到源码、在本机运行并继续修改的队员
 > 本期同伴产物：`output/四人开发/` 内契约定稿、FR 追踪、联调 / PR Review / 测试报告 / 演示记录均已随包附上。
 
@@ -211,7 +211,6 @@ npm run verify:flow      # 20（内存后端，不写库）
 npm run verify:ui        # 18
 npm run verify:closure   # 32
 npm run verify:boot      # 8（Edge headless）
-npm run verify:console   # 18（四视图真实浏览器 + 实拍预览，需后端）
 npm run verify:portals   # 10（双门户结构与管理员权限，需后端）
 npm run verify:approval  # 6（管理员批复 E2E，需后端；会留 1 份演示申请，测后清理）
 npm run verify:console   # 18（须在 approval 之后跑；后端脚本会清空申请）
@@ -223,6 +222,8 @@ npm run build            # 双入口 index.html + applicant.html
 固定顺序：B1~B4 → F1/F3~F6/F8 → F9 approval → F7 console → F10 live-check → F2 build。
 后端验证会清空申请，F9 会留已批复申请，清理后须复测 B2/B3；`CONSOLE_SHOTS=0` 可关闭截图。
 合计 14 条命令 **339/339**（后端 170、前端 169），详见 `output/四人开发/test-report-本期.md` §7。
+另：`npm run verify:amap-modes`（D-R02 高德 Key 双模式 6/6，A 已复跑）依赖本地 `.env.local`
+的有效 Key + jscode，属条件验证脚本，**不纳入统一门禁**；见 `A复核_D_R02返工.md`。
 
 ---
 
@@ -331,7 +332,7 @@ lines += [
     "  `frontend/dist/`、`backend/media/`、`__pycache__/`、`*.pyc`、`*.log`、",
     "  `frontend/.env.local`（含真实高德 Key）、`output/` 下的任务卡 / 截图 / 旧交付包 / 正式 docx、顶层旧 zip。",
     "- 源码包**已纳入 `output/四人开发/`**（契约 V1.0、FR 追踪、联调清单、PR Review、测试报告、",
-    "  第2批任务卡、剩余任务书、C 任务书、D 分支返工说明、B2-04 预留方案、演示记录等内部协作文档），便于队员直接查阅本期集成结论。",
+    "  第2批任务卡、剩余任务书、C 任务书、D 分支返工说明、D-R02 返工复核、B2-04 预留方案、演示记录等内部协作文档），便于队员直接查阅本期集成结论。",
     "- 已修正 `start-db.bat`：原文件硬编码 `C:\\Users\\17501\\...` 且含中文 + `chcp 65001`，",
     "  改为 `cd /d \"%~dp0\"` 相对路径、纯 ASCII、CRLF，解压到任意目录均可运行。",
     "- 包内 `migrations/` 已完整，队员直接 `migrate`，无需 `makemigrations`。",

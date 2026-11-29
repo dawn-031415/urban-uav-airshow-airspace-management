@@ -121,3 +121,16 @@
 | F2 | `npm run build` | 双入口成功 |
 
 > 合计后端 **170/170**、前端 **169/169**、全项目 **339/339**。后端验证脚本会清空申请，F9 会留已批复申请；本轮先清理 #204 后跑 B2/B3，再跑 F9 留下 #222，清理后复测 B2 14/14、B3 20/20，最终库内 0 条。这是 S-07 的标准处置流程。
+
+## 8. D-R02 条件脚本：verify:amap-modes（不入门禁）
+
+`main @ eb8750f` 合入 D 返工分支 `feature/d-amap-modes-rework` 后，前端新增
+`npm run verify:amap-modes`（6 项高德 Key 双模式验证：有 Key 底图挂载 / 坐标转换 /
+单次 POST / 闭合 MultiPolygon、无 Key grid 降级、无 JS 异常）。
+
+- A 独立复跑：**6/6 全绿**；同轮 F10 `verify:live-check` 6/6、`npm test` 51/51、
+  `npm run build` 双入口成功，申请库 0 条（提交被 CDP `Fetch.failRequest` 拦截）。
+- **定位：条件验证脚本，不计入 14 条统一门禁，339/339 基线不变**。理由：脚本依赖 D 本地
+  `.env.local` 的有效 Web 端 Key + jscode，未做无 Key 环境跳过逻辑，其他队员机器无法保证全绿。
+- 断言口径提醒：最后一项 JS 异常断言实际只覆盖场景 B；Key 字面值检查仅做源码层。
+  详见 `A复核_D_R02返工.md` §3~§5。

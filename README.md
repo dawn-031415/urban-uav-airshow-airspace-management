@@ -251,14 +251,13 @@ curl -X POST -H "Authorization: Bearer $TOKEN" .../api/applications/1/submit/
 ### 验收命令
 
 ```bash
-docker compose exec backend python manage.py test compliance applications -v 1  # 37 项单测（独立测试库）
+docker compose exec backend python manage.py test compliance applications -v 1  # 93 项单测（独立测试库）
 docker compose exec backend python manage.py verify_api              # 20 项接口验收（真实库，事务回滚）
 docker compose exec backend python manage.py verify_demo             # 14 项模型层验收
-docker compose exec backend python manage.py verify_reference        # 35 项参考能力验收（真实库，事务回滚）
+docker compose exec backend python manage.py verify_reference        # 43 项参考能力验收（真实库，事务回滚）
 
 cd frontend
-npm test                       # 37 项前端单测（纯函数，无需后端）
-npm run build                  # 双入口生产构建（index.html + applicant.html）
+npm test                       # 51 项前端单测（纯函数，无需后端）
 npm run verify:closure         # 32 项真实 HTTP 闭环（需后端运行）
 npm run verify:ui              # 18 项 jsdom UI 交互闭环（需后端运行）
 npm run verify:flow            # 20 项主流程 UI 闭环（内存后端，不写库）
@@ -266,7 +265,14 @@ npm run verify:boot            # 8 项启动方式浏览器回归（file:// 兜�
 npm run verify:console         # 18 项四视图 + 双门户浏览器回归（需后端）
 npm run verify:portals         # 10 项双门户结构与管理员权限验收（需后端）
 npm run verify:approval        # 6 项管理员批复端到端验收（真实浏览器，会留 1 份演示申请）
+npm run verify:live-check      # 6 项实时冲突提示回归（先起 Vite 5173）
+npm run build                  # 双入口生产构建（index.html + applicant.html）
 ```
+
+> 统一门禁为 **14 条 339/339**（后端 170、前端 169），固定执行顺序见
+> `output/四人开发/test-report-本期.md` §7。另有条件脚本 `npm run verify:amap-modes`
+> （6 项高德 Key 双模式验证，A 于 2026-11-29 复跑全绿）：依赖 D 本地 `.env.local` 的有效
+> Web 端 Key + jscode，无 Key 环境必失败，因此**不纳入统一门禁**，仅作 D-R02 条件验证。
 
 ## 前端工程 · 区域登记工作台（2026-11-09 完成）
 

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 """生成 4 份按责任划分的剩余任务书 + 1 份派工总览。
 
-口径：2026-11-29 main @ 7720852 实测（统一回归 333/333）。
+编制口径：2026-11-29 main @ 7720852 实测（333/333，历史快照）；最新口径 main @ eb8750f 实测 14 条 339/339，D-R02 的 verify:amap-modes 为条件脚本不入门禁。
 用户决策：4 份独立 docx；applications 附件做 API 流式下载；HSTS 暂不启用。
 版式：复用 output/四人任务卡/build_task_cards.py 的字体 / 表格 / 页眉页脚。
 
@@ -24,10 +24,11 @@ from build_task_cards import (  # noqa: E402
 VERSION = "V1.0"
 DATE = "2026-11-29"
 SECRET = "内部公开"
-BASELINE = ("main @ 7720852（A 复核后统一回归 333/333 全绿）："
-            "后端 test 87/87、verify_demo 14/14、verify_api 20/20、verify_reference 43/43；"
+BASELINE = ("main @ eb8750f（D-R02 返工合入后统一回归 339/339 全绿）："
+            "后端 test 93/93、verify_demo 14/14、verify_api 20/20、verify_reference 43/43；"
             "前端 npm test 51/51、closure 32/32、ui 18/18、flow 20/20、boot 8/8、"
-            "console 18/18、portals 10/10、approval 6/6、live-check 6/6、build 成功。")
+            "console 18/18、portals 10/10、approval 6/6、live-check 6/6、build 成功。"
+            "verify:amap-modes 为 D-R02 条件脚本（6/6，依赖本地高德 Key），不纳入 14 条门禁。")
 MASTER = "output/四人开发/A复核_C四块改动.md（2026-11-29 A 复核结论与剩余项）"
 
 REDLINES = [
@@ -46,7 +47,7 @@ START_STEPS = [
     ["1", "确认 Docker Desktop 已启动；docker compose -f docker-compose.yml ps",
      "postgis / backend 容器处于 Up（后端命令一律在容器内跑，本机直跑缺 GDAL）"],
     ["2", "git checkout main && git pull --rebase origin main",
-     "本地 main 与 origin/main 一致（应为 7720852 或更新）"],
+     "本地 main 与 origin/main 一致（应为 eb8750f 或更新）"],
     ["3", "git checkout -b feature/<本块短名>", "新分支就绪、工作区干净；每块一个分支"],
     ["4", "通读本任务书红线与附录 A 14 条回归命令", "明确不可碰的文件与验收顺序"],
     ["5", "在 output/四人开发/ 下建本块完成记录文件", "产物路径与各块「产物存放」一致"],
@@ -54,7 +55,7 @@ START_STEPS = [
 
 REGRESSION = [
     ["#", "命令", "当前基线"],
-    ["B1", "docker compose exec -T backend python manage.py test compliance applications -v 1", "87/87"],
+    ["B1", "docker compose exec -T backend python manage.py test compliance applications -v 1", "93/93"],
     ["B2", "docker compose exec -T backend python manage.py verify_demo", "14/14"],
     ["B3", "docker compose exec -T backend python manage.py verify_api", "20/20"],
     ["B4", "docker compose exec -T backend python manage.py verify_reference", "43/43"],
@@ -73,6 +74,22 @@ REGRESSION = [
 REGRESSION_ORDER = ("固定执行顺序：后端 B1~B4（脚本会清空申请）→ 前端 F1 / F3~F6 / F8 → "
                     "F9 approval（留下演示申请）→ F7 console → F10 live-check（先起 Vite dev server）→ F2 build。"
                     "任一条失败不得提交完成记录；F9 残留申请按日期隔离或事后清理并复测 B2/B3。")
+
+CONDITIONAL_NOTE = (
+    "条件脚本（不入门禁）：npm run verify:amap-modes（D-R02 高德 Key 双模式，6/6）依赖 D 本地 "
+    ".env.local 的有效 Web 端 Key + jscode，A 已于 2026-11-29 独立复跑；无 Key 环境必失败，"
+    "因此不计入上述 14 条统一回归，339/339 基线不变。详见 output/四人开发/A复核_D_R02返工.md。")
+
+FILL = {
+    "A-R01 / B2-04": ("2026-11-29", "方案入库 8a2a16e；契约 §6.2.2，映射 31 行", "A 队长（待签署）"),
+    "A-R02": ("2026-11-29", "20261130 新包重跑并核验，旧包保留；见交付清单", "A 队长（待签署）"),
+    "A-R03": ("2026-11-29", "统一 339/339 口径，C 任务书入库，历史记录加作废提示", "A 队长（待签署）"),
+    "A-R04": ("2026-11-29", "A 应签 11 处已签；B/C/D 栏未代签", "A 队长（待签署）"),
+    "B-R01": ("2026-11-29", "附件 API 流式下载合入；迁移 0005、test 93/93", "A 队长（待签署）"),
+    "C-R01": ("2026-11-29", "C 本人会签行已合入；本人签字栏待 C 本人补签", "A 队长（待签署）"),
+    "D-R01": ("2026-11-29", "D 本人会签行已摘取合入，四人会签齐", "A 队长（待签署）"),
+    "D-R02": ("2026-11-29", "返工分支复核并实跑 6/6，合入 eb8750f；条件脚本不入门禁", "A 队长（待签署）"),
+}
 
 # ---------------------------------------------------------------- A 侧
 
@@ -600,6 +617,7 @@ def tail_sections(doc, owner):
     h(doc, "附录 A　14 条回归命令（每块完成前必跑）", 1)
     grid(doc, REGRESSION, size=8.5)
     para(doc, REGRESSION_ORDER, size=10)
+    para(doc, CONDITIONAL_NOTE, size=10)
 
     h(doc, "附录 B　口径来源与证据", 1)
     grid(doc, [
@@ -610,6 +628,7 @@ def tail_sections(doc, owner):
         ["B 侧交接说明", "附件下载与 HSTS 两项待定夺的原始背景", "output/四人开发/B2_B侧三分支交接说明.md §2 / §6"],
         ["契约 V1.0 / FR 追踪", "字段口径与 FR-026 交互说明", "api-contract.md、fr-trace.md"],
         ["阶段计划与红线", "L-04 会签栏与 8 条技术红线", "output/四人开发/00_阶段计划与红线.md §0 / §3"],
+        ["D-R02 返工复核", "A 独立复跑 6/6 与条件脚本定位", "output/四人开发/A复核_D_R02返工.md"],
     ], size=8.5)
     para(doc, "本任务书依据 2026-11-29 仓库实测编制；口径冲突时以 main 分支代码、README.md、"
               "契约 V1.0 与 A 复核结论为准。本文件不改写 11 份已冻结的交付文档。", size=10)
@@ -639,8 +658,9 @@ def build_book(owner):
 
     h(doc, "0　任务书总览", 1)
     para(doc, owner["intro"], size=10)
-    para(doc, "基线说明：所有项数以 main @ 7720852 统一回归 333/333 为准，"
-              "队员分支自报的旧数字（310 / 326 / 311）一律作废。", size=10)
+    para(doc, "基线说明：编制时基线 main @ 7720852 统一回归 333/333 为历史快照；"
+              "最新口径为 main @ eb8750f 的 14 条 339/339，队员分支自报旧数字"
+              "（310 / 326 / 311 / 333）一律作废。", size=10)
     rows = [["顺序", "编号", "任务", "工作量", "依赖 / 优先级", "准出判据（可验证）"]]
     for i, t in enumerate(owner["tasks"], 1):
         rows.append([str(i), t["no"], t["name"], t["effort"],
@@ -725,14 +745,19 @@ def build_overview():
     h(doc, "5　统一回归（14 条，B1~B4 → F9 → F7 → F10 → F2）", 1)
     grid(doc, REGRESSION, size=8.5)
     para(doc, REGRESSION_ORDER, size=10)
+    para(doc, CONDITIONAL_NOTE, size=10)
 
-    h(doc, "6　完成回填总表", 1)
-    rows = [["□", "责任", "编号", "任务", "完成日期", "结果摘要", "A 复核签字"]]
+    h(doc, "6　完成回填总表（2026-11-29 A 回填）", 1)
+    rows = [["状态", "责任", "编号", "任务", "完成日期", "结果摘要", "A 复核签字"]]
     for owner in OWNERS:
         for t in owner["tasks"]:
-            rows.append(["□", owner["key"], t["no"], t["name"], "", "", ""])
+            done_date, result, reviewer = FILL[t["no"]]
+            rows.append(["☑", owner["key"], t["no"], t["name"],
+                         done_date, result, reviewer])
     grid(doc, rows, size=8.5)
-    para(doc, "本总览依据 2026-11-29 main @ 7720852 实测编制；口径冲突以代码与 A 复核结论为准。", size=10)
+    para(doc, "本总览依据 main @ eb8750f 最新实测回填（14 条 339/339）；"
+              "编制基线 7720852 / 333 为历史快照。口径冲突以代码与 A 复核结论为准；"
+              "C 的本人签字栏仍由 C 本人补签，A 未代签。", size=10)
     out = ROOT / "00_剩余任务派工总览_DAS-REM-000.docx"
     doc.save(out)
     return out
