@@ -87,6 +87,25 @@ class GeometryTests(SimpleTestCase):
         far = geo.rectangle(121.0, 31.0, 0.01, 0.01)
         self.assertFalse(geo.intersects(a, far)["intersects"])
 
+    def test_intersects_any_matches_full_intersects(self):  # B2-08 正确性护栏
+        a = geo.rectangle(120.15, 30.25, 0.012, 0.008)
+        touching = geo.rectangle(120.162, 30.25, 0.012, 0.008)
+        far = geo.rectangle(121.0, 31.0, 0.01, 0.01)
+        bowtie = {"type": "Polygon", "coordinates": [[
+            [120.14, 30.24], [120.16, 30.26], [120.14, 30.26],
+            [120.16, 30.24], [120.14, 30.24],
+        ]]}
+        zone = geo.rectangle(120.15, 30.25, 1.0, 1.0)
+        multi = {"type": "MultiPolygon", "coordinates": [
+            [geo.rectangle(120.15, 30.25, 0.008, 0.006)["coordinates"][0]],
+            [geo.rectangle(120.18, 30.28, 0.008, 0.006)["coordinates"][0]],
+        ]}
+        for left, right in ((a, a), (a, touching), (a, far), (a, bowtie),
+                            (multi, zone), (multi, far)):
+            with self.subTest(left=left["type"], right=right["type"]):
+                self.assertEqual(geo.intersects_any(left, right),
+                                 geo.intersects(left, right)["intersects"])
+
     def test_distance_and_centroid(self):
         a = {"lng": 120.15, "lat": 30.25}
         b = {"lng": 120.16, "lat": 30.25}
