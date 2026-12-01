@@ -2,13 +2,14 @@
 
 > T-A03 产出。输入：`output/软件工程全套文档/content/02_软件需求规格说明书.md` 第 3.1 节（FR-001~FR-026 共 26 条）、`content/05_详细设计说明书.md`、`api-contract.md`（T-A02）。
 > 2026-11-29 新增 FR-027（申请者注册与管理员审核激活，V1.1 增量），不在原始 02 号需求说明书内，属于本轮用户确认的需求追加。
+> 2026-12-01 新增 FR-030（预审结果与表单修复，交互层增量）；FR-028/029 预留给取消申请与审核员管理任务书，待队员实现后登记。
 > 状态列只有三值：**已覆盖 / 待补 / 范围外**。
 > 判据（用户确认）：**「已覆盖」= 有明确代码落点 + 有能实际执行到的验收命令**；只有落点而验证命令缺失或只做 DOM 存在性检查的，记「待补」并写清缺口。
 > 不修改 02 号需求规格说明书本身；本表只作内部追踪。
 
 ---
 
-## 1. 追踪矩阵（27 行）
+## 1. 追踪矩阵（28 行：FR-001~027 + FR-030）
 
 | FR | 需求名 | M模块 | 代码落点 | 验收命令（可覆盖） | 状态 | 缺口 / 备注 | 责任人 |
 |---|---|---|---|---|---|---|---|
@@ -39,8 +40,9 @@
 | FR-025 | 双模式地图适配 | M10 | `frontend/src/map/adapter.js` initAdapter；`frontend/src/map/amap.js`；`frontend/src/map/grid.js`；`frontend/src/geo/coord.js` gcj02ToWgs84 | `npm test`（D 分支 `boundary.test.js:194` mock adapter） | **已覆盖** | D 分支用 mock adapter 补 amap/grid 模式切换断言（GAP-04 已核销） | D |
 | FR-026 | 区域登记选区画板 + 申请者选区交互 | M10 | `frontend/src/map/area-picker.js`；`frontend/src/views/flow.js` createAreaPicker；`frontend/src/views/applicant-portal.js`（applyRing / scheduleLiveCheck / runLiveCheck / renderLiveFindings）；`frontend/src/map/adapter.js` + `grid.js` + `amap.js`（三入口 / 参考图层 / 无 Key 降级）；`frontend/src/geo/coord.js`；`frontend/src/api/applications.js` parseRingInput / precheck；后端判定真源 `backend/compliance/rules.py`（前端只归一化展示） | `npm test`、`test applications`、`verify:closure`、`verify:ui`、`verify:live-check`、`verify:console`、`verify:portals` | 已覆盖 | 2026-11-29 补申请者门户交互：几何变化后 400ms 防抖调 `POST /api/precheck/`，按 `findings[].level` 红/黄/绿展示；`verify:live-check` 6/6 实测；判定仍走后端唯一真源，不复制规则 | A / D |
 | FR-027 | 申请者自助注册与管理员审核激活 | M01 / M08 | `backend/accounts/models.py`（registration_status）、`serializers.py`（RegisterSerializer）、`views.py`（RegisterView / RegistrationStatusView / RegistrationAdminView / RegistrationReviewView）、`backend/airshow/urls.py`（R17~R20）、`backend/airshow/permissions.py` IsAdmin；`frontend/applicant.html` + `src/views/applicant-portal.js`（注册表单 / 状态提示）、`frontend/src/views/account-review.js` + `index.html`（管理员审核卡片）、`frontend/src/api/auth.js` | `test accounts`（7/7）、`test compliance applications`、`npm test`、`verify:console`、`verify:portals`、后台 HTTP 实测 | 已覆盖 | 2026-11-29 用户确认追加：最小字段、角色固定 applicant、默认停用；仅管理员可激活/驳回，结果写站内通知；Vite 后台常驻脚本另见 README | A |
+| FR-030 | 预审结果可见与申请表单保留 | M10 | `frontend/applicant.html`（`apBtnClearForm`、结果框移入 form 并紧随预审按钮）；`src/views/applicant-portal.js`（`collectFormLoose` / `formSnapshot` / `saveFormCache` / `restoreFormCache` / `clearFormCache` / `statusLockUntil` / `renderReport` 滚动高亮）；`src/applicant.css`（`ap-result-flash`）；后端仍走既有 `POST /api/precheck/` 与 `backend/compliance/rules.py` 唯一真源 | `npm test`（FR-030 6 项）、`npm run verify:precheck-form`（8/8）、`npm run build`、`verify:live-check`、`verify:console` | 已覆盖 | 2026-12-01 用户反馈「结果看不到 / 预审清空表单」后追加：结果原位展开+高亮、状态栏锁定 8 秒、切视图/刷新保留、显式清空、宽松预审且不强制提交；不新增后端端点 | A / D |
 
-**统计**：已覆盖 27 条 / 待补 0 条 / 范围外 0 条；27 条均有明确代码落点。
+**统计**：已覆盖 28 条 / 待补 0 条 / 范围外 0 条；28 条均有明确代码落点。FR-028/029 为任务书预留号，当前不占追踪行。
 > 2026-11-28 更新：原 4 条待补（FR-017/018/021/025）已由 B/C/D 分支补测核销，详见第 2 节缺口清单。
 
 ---
@@ -67,8 +69,9 @@
 | 项 | 结论 |
 |---|---|
 | 与 B 的 `T-B01` 模型核对表交叉核对 | 待 S2 对齐会执行；本版已按 `02` 号文档 3.1 节与源码落点自查 |
-| FR 编号口径 | 原始需求 FR-001~FR-026（26 条）；2026-11-29 追加 FR-027 后本表共 27 条，不是旧表 FR-01~FR-38 |
+| FR 编号口径 | 原始需求 FR-001~FR-026（26 条）；2026-11-29 追加 FR-027、2026-12-01 追加 FR-030 后本表共 28 条；FR-028/029 预留给取消申请与审核员管理；不是旧表 FR-01~FR-38 |
 | 状态口径 | 只用「已覆盖 / 待补 / 范围外」；待补项必须有缺口说明 |
 | 不改动范围 | 不改 `02` 号需求规格说明书、不改 `output/软件工程全套文档/` 下任何文件 |
 | FR-026 申请者交互（2026-11-29） | 已把申请者门户选区绘制/粘贴、400ms 防抖实时预检、红/黄/绿展示映射写入本表与 `api-contract.md` §6.2.1；实测 `verify:live-check` 6/6、`verify:console` 18/18；判定真源仍是 `rules.py`，前端不复制规则 |
 | FR-027 注册与审核（2026-11-29） | 用户明确追加：仅申请者自助注册、最小字段、管理员审核激活；契约升 V1.1（20 条注册 / 35 行映射）；实测 `test accounts` 7/7；Vite 后台常驻脚本见 README |
+| FR-030 预审与表单修复（2026-12-01） | 用户四项选择：结果按钮下方原位展开；切视图/刷新保留表单；宽松预审不强制提交；修订现有 4 份任务书追加分工。实测 `npm test` 61/61、`verify:precheck-form` 8/8；判定真源与端点表均不变 |

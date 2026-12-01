@@ -327,7 +327,12 @@ a { color: var(--ap-primary); }
 .ap-map .grid-legend b { color: var(--ap-text); }
 
 .ap-actions { display: flex; gap: 10px; margin-top: 20px; flex-wrap: wrap; }
-.ap-result { margin-top: 20px; }
+.ap-result { margin-top: 12px; }
+.ap-result-flash > .ap-report { animation: ap-result-flash 1.2s ease-out; }
+@keyframes ap-result-flash {
+  0% { box-shadow: 0 0 0 4px rgba(43, 108, 176, 0.35); border-color: var(--ap-primary); }
+  100% { box-shadow: var(--ap-shadow); border-color: var(--ap-line); }
+}
 .ap-report {
   padding: 20px 22px; background: #FFF; border: 1px solid var(--ap-line);
   border-radius: var(--ap-radius); box-shadow: var(--ap-shadow);

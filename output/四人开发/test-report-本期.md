@@ -2,7 +2,7 @@
 
 - 报告编号：DAS-DEV-007（内部执行版，不替换 11 份交付文档中的 `07_测试报告.docx`）
 - 起草人：A 队长；模板建立：2026-11-28；**正式全量回归执行：2026-11-28**
-- 状态：✅ **正式执行完成，14 条命令全绿（最新 352/352），G5 判据满足**
+- 状态：✅ **正式执行完成，14 条命令全绿（最新 358/358），G5 判据满足**
 - 依据：README「验收命令」13 条；任务卡第 5.1 节「全量 12 条门禁」（条数口径差异见下）
 
 > 本报告为 T-A09 产出物，G3 阶段已回填实测基线，G5 正式执行后填入「最终执行结果」与签署。
@@ -184,3 +184,24 @@ API 流式下载、提交、管理员队列与批复、备案编号、审核记�
   `verify:live-check` 6/6（合计 **175/175**），`npm run build` 双入口成功。
 - **基线变更**：14 条由 341/341 → **352/352**（后端 +7 单测、前端 +4 单测）；
   历史 341（徽章修复后）与 339 均作废但保留记录。
+
+## 12. FR-030 预审结果与表单修复补充验收（2026-12-01）
+
+> 需求来源：用户反馈「申请者端合规预审结果没有显示」「新建申请界面点先做合规预审后会把填写信息全部删除」。
+> 用户四项选择：结果在按钮下方原位展开；切视图/刷新保留表单；宽松预审、不强制提交；修订现有 4 份任务书追加分工。
+
+- **代码修复**：`applicant.html` 将 `apFormResult` 移入 form 并紧随 `apBtnPrecheckForm`，新增 `apBtnClearForm`；
+  `applicant-portal.js` 增加 `collectFormLoose()`、sessionStorage 暂存 `das.applicant.form.v1`、
+  `statusLockUntil`（8 秒）、结果滚动高亮、切视图不再 `resetForm()`；`applicant.css` 增加高亮动画。
+  后端接口、状态机与 `rules.py` 判定真源零改动。
+- **单测**：新增 `frontend/tests/precheck-form.test.js` 6 项源码级断言，`npm test` 由 55 → **61/61**。
+- **浏览器实测**：新增 `frontend/scripts/verify-precheck-form.mjs`（`npm run verify:precheck-form`），
+  覆盖结果原位展开、预审后表单不丢、状态栏保留结论、切视图保留、刷新恢复、显式清空、宽松预审；
+  **8/8 通过**。该项为补充回归，不计入 14 条固定门禁。
+- **全量回归**：后端 `test accounts compliance applications` **100/100**、`verify_demo` 14/14、
+  `verify_api` 20/20、`verify_reference` 43/43（合计 **177/177**）；前端 `npm test` 61/61、
+  `verify:flow` 20/20、`verify:ui` 18/18、`verify:closure` 32/32、`verify:boot` 8/8、
+  `verify:approval` 6/6、`verify:console` 20/20、`verify:portals` 10/10、
+  `verify:live-check` 6/6（合计 **181/181**），`npm run build` 双入口成功。
+- **清理**：回归产生的申请 #329 与关联记录已删除；库内 0 申请 / 0 附件；无本轮新增测试账号残留。
+- **基线变更**：14 条由 352/352 → **358/358**（前端 `npm test` +6）；历史 352/341/339 作废但保留记录。

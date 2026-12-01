@@ -21,6 +21,9 @@ const PANELS = Object.freeze({
   mine: 'apMinePanel', new: 'apNewPanel', precheck: 'apPrecheckPanel',
 });
 
+// 新建申请表单的会话级暂存键：切视图 / 刷新不丢，提交或显式清空后移除。
+const FORM_CACHE_KEY = 'das.applicant.form.v1';
+
 const esc = value => String(value ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
   .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -54,6 +57,8 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
   let allApps = [];
   let editingId = null;
   let toastTimer = null;
+  let formSaveTimer = null;
+  let statusLockUntil = 0;
 
   // 选区画板状态：currentRing 是画板 / 提交 / 详情回读的单一数据源（WGS84）。
   let adapter = null;
@@ -72,6 +77,8 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
     if (!bar) return;
     bar.textContent = text;
     bar.className = `ap-status-bar ${kind}`.trim();
+    // 重要结果（成功 / 错误）在状态栏保留 8 秒，不被地图就绪等提示覆盖。
+    if (kind === 'success' || kind === 'error') statusLockUntil = Date.now() + 8000;
   }
 
   function notify(text) {
@@ -89,7 +96,8 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
       el.textContent = text;
       el.className = `ap-map-status ${kind}`.trim();
     }
-    if (text) setStatus(text, kind);
+    // 地图自身已有 apMapStatus，锁定期内不再抢全局状态栏。
+    if (text && Date.now() >= statusLockUntil) setStatus(text, kind);
   }
 
   function renderMap() {
@@ -112,6 +120,7 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
     if (box) box.value = JSON.stringify(currentRing, null, 1);
     renderMap();
     setMapStatus(`已${source}：${currentRing.length} 个顶点（WGS84）`);
+    scheduleFormCache();
     scheduleLiveCheck();
   }
 
@@ -178,7 +187,7 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
     const start = $('apStart').value || defaultApplicationForm({ center: config.mapCenter }).startLocal;
     const end = $('apEnd').value || defaultApplicationForm({ center: config.mapCenter }).endLocal;
     return {
-      title: $('apTitle').value.trim() || '选区即时校验',
+      title: $('apTitle').value.trim() || '未命名表演项目',
       purpose: $('apPurpose').value || 'performance',
       description: $('apDescription').value.trim(),
       startLocal: start,
@@ -190,6 +199,82 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
       ring: currentRing,
       drones: [],
     };
+  }
+
+  /** 宽松预审表单：必填项缺失时用合法占位，只让几何 / 时段规则真正生效。 */
+  function collectFormLoose() {
+    const form = collectFormSafe();
+    const drone = {
+      model_name: $('apDroneModel').value.trim(),
+      quantity: num($('apDroneQty').value, 1),
+      operator_name: $('apOperator').value.trim(),
+      operator_license_no: $('apLicense').value.trim(),
+      operator_phone: '',
+      remark: '',
+    };
+    if (drone.model_name || drone.operator_name || drone.operator_license_no) {
+      form.drones = [drone];
+    }
+    return form;
+  }
+
+  /* ---------- 表单会话暂存（切视图 / 刷新不丢） ---------- */
+
+  function formSnapshot() {
+    return {
+      title: $('apTitle').value,
+      purpose: $('apPurpose').value,
+      description: $('apDescription').value,
+      startLocal: $('apStart').value,
+      endLocal: $('apEnd').value,
+      maxAltitudeM: $('apAltitude').value,
+      droneTotal: $('apDroneTotal').value,
+      expectedAudience: $('apAudience').value,
+      isNight: $('apNight').checked,
+      ring: currentRing,
+      drone: {
+        model_name: $('apDroneModel').value,
+        quantity: $('apDroneQty').value,
+        operator_name: $('apOperator').value,
+        operator_license_no: $('apLicense').value,
+      },
+    };
+  }
+
+  function saveFormCache() {
+    // 编辑已有草稿时以服务端为准，避免会话缓存覆盖草稿内容。
+    if (editingId) return;
+    try { sessionStorage.setItem(FORM_CACHE_KEY, JSON.stringify(formSnapshot())); }
+    catch { /* 隐私模式下不可写，退化为仅本次会话内存保留 */ }
+  }
+
+  function scheduleFormCache() {
+    clearTimeout(formSaveTimer);
+    formSaveTimer = setTimeout(saveFormCache, 200);
+  }
+
+  function clearFormCache() {
+    clearTimeout(formSaveTimer);
+    try { sessionStorage.removeItem(FORM_CACHE_KEY); }
+    catch { /* ignore */ }
+  }
+
+  function restoreFormCache() {
+    try {
+      const raw = sessionStorage.getItem(FORM_CACHE_KEY);
+      if (!raw) return false;
+      const m = JSON.parse(raw);
+      fillForm({
+        title: m.title, purpose: m.purpose, description: m.description,
+        startLocal: m.startLocal, endLocal: m.endLocal,
+        maxAltitudeM: num(m.maxAltitudeM, 100), droneTotal: num(m.droneTotal, 8),
+        expectedAudience: num(m.expectedAudience, 0), isNight: Boolean(m.isNight),
+        ring: Array.isArray(m.ring) ? m.ring : [],
+        drones: m.drone && (m.drone.model_name || m.drone.operator_name)
+          ? [m.drone] : [],
+      });
+      return true;
+    } catch { return false; }
   }
 
   function populateZoneSelect() {
@@ -258,7 +343,7 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
       else tab.removeAttribute('aria-current');
     });
     if (view === 'new') {
-      if (!editingId) resetForm();
+      // 切视图不再清空表单：已填内容由 enter() 恢复 + input/change 暂存兜底。
       ensureMapReady();
     }
     setStatus({
@@ -361,14 +446,18 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
     $('apLicense').value = drone.operator_license_no || '';
   }
 
-  function resetForm() {
+  function resetForm({ emptyRing = false } = {}) {
     editingId = null;
     const hint = $('apEditingHint');
     hint.hidden = true;
     hint.textContent = '';
     $('apFormResult').hidden = true;
     $('apFormResult').replaceChildren();
-    fillForm(defaultApplicationForm({ center: config.mapCenter }));
+    clearFormCache();
+    const model = defaultApplicationForm({ center: config.mapCenter });
+    // 显式「清空表单」连选区一起清掉；首次进入仍保留默认示例选区便于快速体验。
+    if (emptyRing) model.ring = [];
+    fillForm(model);
   }
 
   function collectForm() {
@@ -454,6 +543,13 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
         <p class="ap-report-note">规则版本 ${esc(vm.ruleVersion)}${vm.checkedAt ? ` · ${esc(formatDateTime(vm.checkedAt))}` : ''} · 判定以服务端为准</p>
       </div>`;
     container.hidden = false;
+    // 原位展开后滚动到结果并短暂高亮，避免长表单把报告挤出视野。
+    container.classList.remove('ap-result-flash');
+    void container.offsetWidth;
+    container.classList.add('ap-result-flash');
+    if (typeof container.scrollIntoView === 'function') {
+      container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
   }
 
   function renderConflict(container, conflict, heading) {
@@ -666,6 +762,7 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
       const hint = $('apEditingHint');
       hint.textContent = `草稿已保存：#${app.id}。可继续修改或提交受理。`;
       hint.hidden = false;
+      clearFormCache();
       notify(editingId ? '草稿已保存' : '草稿已创建');
       await loadMine();
     } catch (err) {
@@ -697,6 +794,7 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
         }
         throw err;
       }
+      clearFormCache();
       notify('申请已提交受理');
       setStatus('申请已提交，等待内部人员审批', 'success');
       await loadMine();
@@ -862,10 +960,17 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
       }
     });
 
+    // 预审是纯读建议，不因必填项缺失而拒绝；提交仍走 collectForm() 严格校验。
     $('apBtnPrecheckForm').addEventListener('click', () => {
-      try { runPrecheck(collectForm()); }
+      try { runPrecheck(collectFormLoose()); }
       catch (err) { setStatus(err.message, 'error'); notify(err.message); }
     });
+    $('apBtnClearForm')?.addEventListener('click', () => {
+      resetForm({ emptyRing: true });
+      setStatus('表单已清空，可重新填写', '');
+    });
+    $('apForm')?.addEventListener('input', scheduleFormCache);
+    $('apForm')?.addEventListener('change', scheduleFormCache);
     $('apBtnSaveDraft').addEventListener('click', () => {
       try { saveDraft(collectForm()); }
       catch (err) { setStatus(err.message, 'error'); notify(err.message); }
@@ -928,7 +1033,8 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
     $('apWelcomeName').textContent = me.real_name || me.username;
     $('apLoginView').hidden = true;
     $('apWorkspace').hidden = false;
-    if (!$('apRing').value) resetForm();
+    // 有会话缓存时优先恢复；否则才用默认空白表单。
+    if (!$('apRing').value && !restoreFormCache()) resetForm();
     const now = new Date();
     const future = new Date(now.getTime() + 24 * 20 * 3600 * 1000);
     $('apPcStart').value = toLocalInput(future);

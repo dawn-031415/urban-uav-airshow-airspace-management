@@ -270,13 +270,13 @@ curl -X POST -H "Authorization: Bearer $TOKEN" .../api/applications/1/submit/
 ### 验收命令
 
 ```bash
-docker compose exec backend python manage.py test compliance applications -v 1  # 93 项单测（独立测试库）
+docker compose exec backend python manage.py test accounts compliance applications -v 1  # 100 项单测（独立测试库）
 docker compose exec backend python manage.py verify_api              # 20 项接口验收（真实库，事务回滚）
 docker compose exec backend python manage.py verify_demo             # 14 项模型层验收
 docker compose exec backend python manage.py verify_reference        # 43 项参考能力验收（真实库，事务回滚）
 
 cd frontend
-npm test                       # 55 项前端单测（纯函数 / 源码级，无需后端）
+npm test                       # 61 项前端单测（纯函数 / 源码级，无需后端）
 npm run verify:closure         # 32 项真实 HTTP 闭环（需后端运行）
 npm run verify:ui              # 18 项 jsdom UI 交互闭环（需后端运行）
 npm run verify:flow            # 20 项主流程 UI 闭环（内存后端，不写库）
@@ -285,11 +285,13 @@ npm run verify:console         # 20 项四视图 + 双门户浏览器回归（�
 npm run verify:portals         # 10 项双门户结构与管理员权限验收（需后端）
 npm run verify:approval        # 6 项管理员批复端到端验收（真实浏览器，会留 1 份演示申请）
 npm run verify:live-check      # 6 项实时冲突提示回归（先起 Vite 5173）
+npm run verify:precheck-form   # 8 项预审结果与表单保留浏览器回归（补充，非 14 条门禁）
 npm run build                  # 双入口生产构建（index.html + applicant.html）
 ```
 
-> 统一门禁为 **14 条 352/352**（后端 177 = 100 单测 + 14 + 20 + 43；前端 175 = 55 + 20 + 18 + 32 + 8 + 6 + 20 + 10 + 6；2026-11-30 新增注册审核 7 项后端单测 + 4 项前端单测；历史 341/339 见测试报告 §7/§10），固定执行顺序见
-> `output/四人开发/test-report-本期.md` §7。另有条件脚本 `npm run verify:amap-modes`
+> 统一门禁为 **14 条 358/358**（后端 177 = 100 单测 + 14 + 20 + 43；前端 181 = 61 + 20 + 18 + 32 + 8 + 6 + 20 + 10 + 6；2026-12-01 FR-030 预审/表单修复新增 6 项前端单测；历史 352/341/339 见测试报告 §7/§10/§12），固定执行顺序见
+> `output/四人开发/test-report-本期.md` §7。另增补充回归 `npm run verify:precheck-form`（8/8，FR-030，不计入 14 条门禁）；
+> 条件脚本 `npm run verify:amap-modes`
 > （6 项高德 Key 双模式验证，A 于 2026-11-29 复跑全绿）：依赖 D 本地 `.env.local` 的有效
 > Web 端 Key + jscode，无 Key 环境必失败，因此**不纳入统一门禁**，仅作 D-R02 条件验证。
 
@@ -303,12 +305,12 @@ cd frontend
 npm install
 npm run dev                  # http://127.0.0.1:5173/，/api 由 Vite 代理到 8000
 npm start                    # 同上，但启动后自动打开浏览器
-npm test                     # 55 项单测
+npm test                     # 61 项单测
 npm run verify:closure       # 32 项真实 HTTP 闭环
 npm run verify:ui            # 18 项 jsdom UI 交互闭环
 npm run verify:flow          # 20 项主流程 UI 闭环（内存后端，不写库）
 npm run verify:boot          # 8 项启动方式浏览器回归（file:// 兜底、自动跳转、登录后启动）
-npm run verify:console       # 18 项四视图浏览器回归 + 实拍预览（需后端）
+npm run verify:console       # 20 项四视图 + 双门户浏览器回归（需后端）
 npm run verify:portals       # 10 项双门户结构与管理员权限（需后端）
 npm run verify:approval      # 6 项管理员批复 E2E（需后端；会留 1 份演示申请，测后清理）
 npm run capture:flow         # Edge headless 实拍界面预览（需 dev server + 后端）
