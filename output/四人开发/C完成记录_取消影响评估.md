@@ -17,7 +17,7 @@
 | 任务书基线 | `3e7f8ce` 存在于本分支历史（2026-12-01），本块结论在 `ad3dd3c` 代码上实测 |
 | 工作区 | 建分支时干净；`rules.py` 执行前后均无 unstaged 改动 |
 | 只读文件 | `backend/compliance/services.py`、`backend/compliance/rules.py`、`frontend/src/views/console.js`、`backend/applications/services/conflict.py` |
-| 门禁基线 | README 与任务书一致：14 条 **358/358**（后端 177 + 前端 181） |
+| 门禁基线 | 本批会签时为 14 条 **358/358**（后端 177 + 前端 181）；A 于 2026-12-07 合入 D 的 FR-033 后按实测重设为 **361/361**（前端 184），本批 C 侧零业务代码改动，不改变该结论 |
 
 ## 2. 影响面清单（逐项「需改 / 无需改」结论与依据）
 
