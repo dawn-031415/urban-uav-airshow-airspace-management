@@ -156,7 +156,7 @@ test('HTTP 客户端注入 Bearer 并在 401 后自动刷新重试', async () =>
 });
 
 test('错误响应被归一化为中文 ApiError', async () => {
-  assert.match(formatError(403, { detail: 'x' }), /审核人员/);
+  assert.match(formatError(403, { detail: 'x' }), /内部预审员/);
   assert.match(formatError(401, null), /重新登录/);
   assert.match(formatError(400, { code: ['该字段不能为空'] }), /code/);
   const client = createHttpClient({

@@ -4,7 +4,7 @@
  * 数据全部来自服务端规则引擎与聚合端点，本视图只负责展示：
  * - 4 张 KPI 卡 + 待办 / 通知 / 风险分布 / 7 日趋势 / 材料库 / 规则配置
  * - 独立「合规预审」：对任意载荷调用 /api/precheck/（纯读、不落库），
- *   按 CMP-* findings、风险评分环、M01~M09 清单、审批路径渲染报告。
+ *   按 CMP-* findings、风险评分环、M01~M09 清单、申报路径渲染报告。
  */
 import { $, toast, setStatus } from '../ui.js';
 import {
@@ -24,7 +24,7 @@ const num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
 
 const KPI_DEFS = [
   { key: 'total', label: '申请总量', unit: '件', tone: 'blue' },
-  { key: 'pending', label: '待审核', unit: '件', tone: 'amber' },
+  { key: 'pending', label: '待预审', unit: '件', tone: 'amber' },
   { key: 'highRisk', label: '高 / 极高风险', unit: '件', tone: 'red' },
   { key: 'averageRisk', label: '平均风险分', unit: '分', tone: 'green' },
   { key: 'upcoming7d', label: '未来 7 日起飞', unit: '场', tone: 'blue' },
@@ -37,7 +37,7 @@ function emptyBox(text) {
   return el('div', 'empty-state small', text);
 }
 
-/** 预检报告：评分环 + 高度对照 + 审批路径 + 判定清单 + 材料清单。 */
+/** 预检报告：评分环 + 高度对照 + 申报路径 + 判定清单 + 材料清单。 */
 export function renderPrecheckReport(box, raw) {
   box.replaceChildren();
   if (!raw) {
@@ -87,7 +87,7 @@ export function renderPrecheckReport(box, raw) {
   const route = vm.route;
   if (route.pathName) {
     const rec = el('div', 'rec-grid');
-    rec.append(el('div', 'rec-line', `审批路径：${route.pathName}`),
+    rec.append(el('div', 'rec-line', `申报路径：${route.pathName}`),
       el('div', 'rec-line', `建议 SLA：${route.slaWorkingDays} 个工作日`),
       el('div', 'rec-line', `会签：${route.countersignDepts.join(' / ') || '—'}`),
       el('div', 'rec-line', route.needOnsiteInspection ? '需现场核查' : '无需现场核查'));
@@ -181,7 +181,7 @@ export function mountConsole({ service, config, client }) {
       const value = el('div', 'kpi-value', String(num(dash.kpis[def.key])));
       value.append(el('small', '', ` ${def.unit}`));
       card.append(value, el('div', 'kpi-foot', def.key === 'pending'
-        ? '审核台待处理' : def.key === 'highRisk' ? '需重点审批' : '实时统计'));
+        ? '预审台待处理' : def.key === 'highRisk' ? '需重点预审' : '实时统计'));
       box.append(card);
     }
   }
@@ -230,7 +230,7 @@ export function mountConsole({ service, config, client }) {
     const box = $('cUpcoming');
     if (!box) return;
     box.replaceChildren();
-    if (!list.length) { box.append(emptyBox('未来 7 日暂无已受理飞行')); return; }
+    if (!list.length) { box.append(emptyBox('未来 7 日暂无已提交飞行')); return; }
     for (const a of list) {
       const row = el('div', 'list-row');
       row.append(el('div', 'list-badge', a.riskScore != null ? String(a.riskScore) : '—'));
@@ -335,8 +335,8 @@ export function mountConsole({ service, config, client }) {
       } catch (err) { toast(err.message, 5000); }
     });
     box.append(save, el('div', 'inline-hint',
-      isReviewer() ? '配置写入 settings 表并覆盖 DEFAULT_CONFIG；仅审核人员 / 管理员可修改。'
-        : '当前账号只读；规则配置由审核人员维护。'));
+      isReviewer() ? '配置写入 settings 表并覆盖 DEFAULT_CONFIG；仅内部预审员 / 系统管理员可修改。'
+        : '当前账号只读；规则配置由内部预审员维护。'));
   }
 
   function renderZones(rows) {

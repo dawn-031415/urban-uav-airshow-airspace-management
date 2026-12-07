@@ -14,7 +14,7 @@ test('申请者进入申请者服务门户', () => {
   assert.equal(portalLabel(PORTAL.APPLICANT), '申请者服务门户');
 });
 
-test('审核人员与管理员进入内部工作台', () => {
+test('内部预审员与系统管理员进入内部工作台', () => {
   for (const me of [
     { role: 'reviewer', is_reviewer: true, is_admin: false },
     { role: 'admin', is_reviewer: true, is_admin: true },

@@ -3,7 +3,7 @@
  *
  * 登录通过页面上的演示账号 chip 完成（脚本内不含任何凭据）。
  * 会经由真实界面创建 1 条草稿并提交 1 条申请，作为演示数据留在本地开发库，
- * 目的是让审核队列 / 流程记录等截图有真实内容。
+ * 目的是让预审队列 / 流程记录等截图有真实内容。
  *
  * 用法：npm run capture:flow
  */
@@ -140,7 +140,7 @@ const clickApp = keyword => evalJs(`(() => {
 try {
   console.log('界面预览目标:', BASE);
 
-  /* ---------- 内部审批工作台（申请者请访问 applicant.html） ---------- */
+  /* ---------- 内部预审工作台（申请者请访问 applicant.html） ---------- */
   await goto(BASE);
   await loginAs('reviewer01');
   await shot('07_主流程_申请端总览.png');
@@ -173,23 +173,23 @@ try {
 
   if (!exists) {
     await act('submit');
-    await until('document.getElementById("appStatusPill").textContent === "待审核"', '提交受理');
+    await until('document.getElementById("appStatusPill").textContent === "待预审"', '提交申报');
   }
   await clickJs('#flowTabs button[data-tab="history"]');
   await sleep(400);
   await shot('10_主流程_流程记录.png');
-  console.log('  受理编号:', await evalJs('document.getElementById("appSub").textContent'));
+  console.log('  申报编号:', await evalJs('document.getElementById("appSub").textContent'));
 
-  /* ---------- 审核端 ---------- */
+  /* ---------- 预审端 ---------- */
   await clickJs('#btnLogout');
   await until('!document.getElementById("loginView").hidden', '退出登录');
   await loginAs('reviewer01');
-  console.log('  待审核队列条数:',
+  console.log('  待预审队列条数:',
     await evalJs('document.querySelectorAll("#queueList .queue-item").length'));
   await clickJs('#queueList .queue-item');
   await sleep(600);
   await setValue('reviewOpinion', '材料齐全，区域与时段均未命中阻断级冲突，同意按计划实施。');
-  await shot('11_主流程_审核端.png');
+  await shot('11_主流程_预审端.png');
 
   /* ---------- 窄屏 ---------- */
   await cmd('Emulation.setDeviceMetricsOverride',

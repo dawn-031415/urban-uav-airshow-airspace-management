@@ -40,7 +40,7 @@ test('注册与状态查询走公开端点，不携带 Bearer', async () => {
   assert.match(calls[0].options.body, /"user_type":"personal"/);
 });
 
-test('管理端列表与审核动作走鉴权端点并传 action/reason', async () => {
+test('管理端列表与预审动作走鉴权端点并传 action/reason', async () => {
   const { auth, calls } = mockAuth();
   await auth.registrationList();
   await auth.reviewRegistration(7, 'reject', '资料不完整');
@@ -67,12 +67,12 @@ test('申请者门户包含注册入口与最小字段表单', () => {
   assert.match(doc.querySelector('.ap-footnote').textContent, /仅面向申请者/);
 });
 
-test('内部工作台仅管理员可见注册审核卡片', () => {
+test('内部工作台仅系统管理员可见注册预审卡片', () => {
   const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf-8');
   const doc = new JSDOM(html).window.document;
   const panel = doc.getElementById('cRegistrationPanel');
   assert.ok(panel, '缺少 #cRegistrationPanel');
-  assert.equal(panel.hidden, true, '审核卡片默认隐藏，由 is_admin 决定可见性');
+  assert.equal(panel.hidden, true, '预审卡片默认隐藏，由 is_admin 决定可见性');
   assert.ok(doc.getElementById('cRegistrationList'));
-  assert.match(panel.textContent, /仅管理员可激活或驳回/);
+  assert.match(panel.textContent, /仅系统管理员可激活或退回/);
 });

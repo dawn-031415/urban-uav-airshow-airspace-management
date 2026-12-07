@@ -108,7 +108,7 @@ export function mountCommand({ client }) {
     const k = data?.kpis || {};
     for (const [label, value, unit] of [
       ['在途 / 近期飞行', num(k.upcoming7d), '场'],
-      ['待审核任务', num(k.pending), '件'],
+      ['待预审任务', num(k.pending), '件'],
       ['高 / 极高风险', num(k.highRisk), '件'],
       ['平均风险分', num(k.averageRisk), '分'],
     ]) {
@@ -154,7 +154,7 @@ export function mountCommand({ client }) {
     if (!box) return;
     box.replaceChildren();
     const list = data?.tasks || [];
-    if (!list.length) { box.append(el('div', 'command-empty', '审核队列为空')); return; }
+    if (!list.length) { box.append(el('div', 'command-empty', '预审队列为空')); return; }
     for (const t of list) {
       const row = el('div', 'command-task-row');
       row.append(el('i', 'command-pulse'), el('span'));

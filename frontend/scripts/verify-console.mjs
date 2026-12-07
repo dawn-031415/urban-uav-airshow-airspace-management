@@ -180,7 +180,7 @@ try {
     reviewBannerCount: document.querySelector('#cReviewBanner .review-banner-count')
       ?.textContent.trim(),
   }))()`);
-  // 页面内带 token 读真实审核队列条数，用于校验徽章文本（防 undefined 回归）。
+  // 页面内带 token 读真实预审队列条数，用于校验徽章文本（防 undefined 回归）。
   const realQueueCount = await evalJs(`(async () => {
     const token = JSON.parse(localStorage.getItem('airspace.auth') || '{}').access;
     const r = await fetch('/api/applications/review-queue/', {
@@ -213,17 +213,17 @@ try {
     }
     assert.equal(overview.configReadonly, false);
   });
-  check('内部工作台只保留审核 / 管理员演示账号，并显示审批待办入口', () => {
+  check('内部工作台只保留预审 / 系统管理员演示账号，并显示预审待办入口', () => {
     assert.deepEqual(overview.internalChips.sort(), ['admin01', 'reviewer01']);
     assert.equal(overview.pendingBadge, true);
   });
-  check('待审批徽章显示真实数字，非 undefined / NaN', () => {
-    assert.match(overview.pendingBadgeText, /^待审批 \d+$/,
+  check('待预审徽章显示真实数字，非 undefined / NaN', () => {
+    assert.match(overview.pendingBadgeText, /^待预审 \d+$/,
       `徽章文本异常：${overview.pendingBadgeText}`);
     assert.equal(Number.parseInt(overview.pendingBadgeText.replace(/\D/g, ''), 10),
-      Number(realQueueCount), '徽章数字应等于真实审核队列条数');
+      Number(realQueueCount), '徽章数字应等于真实预审队列条数');
   });
-  check('审核横幅计数与徽章一致，且无 undefined', () => {
+  check('预审横幅计数与徽章一致，且无 undefined', () => {
     assert.match(overview.reviewBannerCount ?? '', /^\d+$/,
       `横幅计数异常：${overview.reviewBannerCount}`);
     assert.equal(overview.reviewBannerCount, String(realQueueCount));
@@ -255,11 +255,11 @@ try {
     assert.match(report.heading ?? '', /合规预审|阻断项/);
     assert.match(report.status, /合规预审完成/);
   });
-  check('预审报告包含 CMP 判定、M01~M09 清单与审批路径', () => {
+  check('预审报告包含 CMP 判定、M01~M09 清单与申报路径', () => {
     assert.ok(report.findings > 0);
     assert.match(report.rules, /CMP-/);
     assert.match(report.rules, /M01/);
-    assert.match(report.rules, /审批路径/);
+    assert.match(report.rules, /申报路径/);
     assert.ok(report.checklist >= 5);
   });
 
@@ -342,7 +342,7 @@ try {
     reviewControls: document.querySelectorAll('#btnApprove, #btnReject, #reviewCard').length,
     title: document.title,
   }))()`);
-  check('申请者门户是独立页面：无审批控件、独立演示账号', () => {
+  check('申请者门户是独立页面：无预审控件、独立演示账号', () => {
     assert.deepEqual(portalLogin.chips.sort(), ['applicant01', 'org01']);
     assert.equal(portalLogin.reviewControls, 0);
     assert.match(portalLogin.title, /申请者服务门户/);
@@ -367,10 +367,10 @@ try {
   check('申请者门户只显示申请相关视图与 KPI', () => {
     assert.deepEqual(portal.nav, ['我的申请', '新建申请', '合规预检']);
     assert.deepEqual(portal.visible, ['apMinePanel']);
-    assert.deepEqual(portal.kpis, ['全部申请', '待审核', '已批复', '需我处理']);
+    assert.deepEqual(portal.kpis, ['全部申请', '待预审', '预审通过', '需我处理']);
     assert.ok(portal.cards > 0, '申请者应能看到自己的申请');
   });
-  check('申请者门户不出现审核 / 驳回 / 队列等内部控件', () => {
+  check('申请者门户不出现预审 / 退回 / 队列等内部控件', () => {
     assert.equal(portal.reviewControls, 0);
     assert.ok(portal.overflow <= 1, `横向溢出 ${portal.overflow}px`);
   });

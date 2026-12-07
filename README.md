@@ -1,10 +1,10 @@
 # 城市无人机飞行表演空域管理系统
 
-面向城市无人机编队表演的空域申请与审核系统。核心能力：空域/禁飞区管理、
-飞行申请提交、规则化冲突检测、审核批复与全流程操作留痕。
+面向城市无人机编队表演的空域申请与预审系统。核心能力：空域/禁飞区管理、
+飞行申请提交、规则化冲突检测、内部预审与全流程操作留痕。
 
 2026-11-11 起按《江西低空运行平台》参考源码补齐合规规则引擎（CMP-* 判定、
-风险评分、M01~M09 材料、审批路径、时间槽容量、地形高程、站内通知、运行时配置），
+风险评分、M01~M09 材料、申报路径、时间槽容量、地形高程、站内通知、运行时配置），
 并新增运行概览、独立合规预审报告与指挥中心大屏；原有能力全部保留兼容。
 详见「参考平台能力移植（2026-11-11）」一章。
 
@@ -16,24 +16,24 @@ drone-airspace-system/
 │   ├── airshow/                 # 配置：settings / urls / fields / permissions
 │   │   ├── fields.py            # GeoJSON <-> GEOSGeometry 适配（WGS84）
 │   │   └── urls.py              # /admin/ 与 /api/ 路由总入口
-│   ├── accounts/                # 自定义用户：申请者 / 审核人员 / 管理员
+│   ├── accounts/                # 自定义用户：申请者 / 内部预审员 / 系统管理员
 │   ├── airspace/                # 空域分区、禁飞区（PostGIS 几何字段）
 │   │   ├── serializers.py       # 边界以 GeoJSON 读写
-│   │   └── views.py             # 读开放、写限审核人员
-│   ├── applications/            # 飞行申请、机型、附件、审核记录
+│   │   └── views.py             # 读开放、写限内部预审员
+│   ├── applications/            # 飞行申请、机型、附件、预审记录
 │   │   ├── serializers.py       # 申请单读写（含机型嵌套写入）
-│   │   ├── views.py             # CRUD / 预检 / 提交 / 审核台
+│   │   ├── views.py             # CRUD / 预检 / 提交 / 预审台
 │   │   ├── tests.py             # 接口层单测（17 项）
 │   │   ├── services/
 │   │   │   ├── conflict.py      # 冲突检测 C-01 ~ C-08（纯读，可单测）
-│   │   │   └── transition.py    # 状态机 + 受理编号生成
+│   │   │   └── transition.py    # 状态机 + 申报编号生成
 │   │   └── management/commands/
 │   │       ├── seed_demo.py     # 演示数据
 │   │       ├── verify_demo.py   # 模型层验收（14 项）
 │   │       └── verify_api.py    # 接口层验收（20 项）
 │   ├── compliance/              # 合规规则引擎（移植参考 db.js / geometry.js / rules.js）
 │   │   ├── geometry.py          # GeoJSON 几何、时间/高度重叠、空域筛选、机型分类（纯函数）
-│   │   ├── rules.py             # CMP-* 规则、风险评分、材料清单、审批路径、预审、槽位容量
+│   │   ├── rules.py             # CMP-* 规则、风险评分、材料清单、申报路径、预审、槽位容量
 │   │   ├── models.py            # Notification / RuntimeSetting / MaterialFile / TerrainSample
 │   │   ├── services.py          # ORM <-> 规则引擎适配、预检落库、KPI / 分析 / 大屏聚合
 │   │   ├── views.py             # rules / precheck / dashboard / analytics / command-center 等
@@ -45,7 +45,7 @@ drone-airspace-system/
 │   ├── Dockerfile               # python:3.12-slim + GDAL/GEOS/PROJ
 │   └── requirements.txt
 ├── frontend/                    # Vite 前端工程（双入口：内部工作台 + 申请者服务门户）
-│   ├── index.html               # 内部工作台（概览 / 区域登记 / 审批中心 / 指挥中心）
+│   ├── index.html               # 内部工作台（概览 / 区域登记 / 预审中心 / 指挥中心）
 │   ├── applicant.html           # 申请者服务门户（我的申请 / 新建申请 / 合规预检）
 │   ├── src/applicant-main.js    # 申请者门户入口；src/applicant.css 独立视觉
 │   ├── src/roles.js             # 双门户角色分流（纯函数）
@@ -96,7 +96,7 @@ docker compose exec backend python manage.py seed_demo
 #     默认不生成申请单，避免干扰 C-01~C-08 冲突验收；加 --with-applications 可生成 3 条
 docker compose exec backend python manage.py seed_reference
 
-# 4. 建立后台管理员（若需要独立于 seed 数据的账号）
+# 4. 建立后台系统管理员（若需要独立于 seed 数据的账号）
 docker compose exec backend python manage.py createsuperuser
 
 # 5. 启动前端（另开一个终端）
@@ -112,7 +112,7 @@ cd frontend && npm install && npm run dev
 
 | 入口 | 地址 |
 |---|---|
-| 前端（运行概览 / 区域登记 / 申请审核 / 指挥中心） | http://127.0.0.1:5173/ ，登录后默认进入运行概览，由顶栏四个导航切换 |
+| 前端（运行概览 / 区域登记 / 申请预审 / 指挥中心） | http://127.0.0.1:5173/ ，登录后默认进入运行概览，由顶栏四个导航切换 |
 | Django 后台 | http://localhost:8000/admin/ |
 | API 根路径 | http://localhost:8000/api/ |
 | 数据库 | `localhost:5432` / `work_db` / `gaussdb` / `dev_pass` |
@@ -141,19 +141,19 @@ cd frontend && npm install && npm run dev
 |---|---|---|
 | `applicant01` | `app123456` | 申请者（个人） |
 | `org01` | `org123456` | 申请者（单位） |
-| `reviewer01` | `rev123456` | 审核人员 |
-| `admin01` | `adm123456` | 管理员（含后台权限） |
+| `reviewer01` | `rev123456` | 内部预审员 |
+| `admin01` | `adm123456` | 系统管理员（含后台权限） |
 
 > 演示数据中的几何坐标为虚构值，仅用于本地开发与验收。
 
-### 申请者注册与审核（2026-11-29 新增）
+### 申请者注册与预审（2026-11-29 新增）
 
 1. 在申请者服务门户 `/applicant.html` 点击「还没有账号？注册申请者账号」，填写账号、密码（≥8 位）、
    姓名、主体类型；单位申请者必须填写单位名称。
-2. 注册成功后账号状态为「待审核」，`is_active=False`，不能登录；登录页会提示「账号待管理员审核激活」。
-3. 管理员用 `admin01` 登录内部工作台，在「运行概览 → 注册账号审核」中激活或驳回；
-   审核结果会以站内通知写入该账号。
-4. 审核人员（reviewer）无激活权限；若需驳回原因，请在管理员点击「驳回」时填写。
+2. 注册成功后账号状态为「待预审」，`is_active=False`，不能登录；登录页会提示「账号待系统管理员预审激活」。
+3. 系统管理员用 `admin01` 登录内部工作台，在「运行概览 → 注册账号预审」中激活或退回；
+   预审结果会以站内通知写入该账号。
+4. 内部预审员（reviewer）无激活权限；若需退回原因，请在系统管理员点击「退回」时填写。
 
 ## REST 接口（2026-11-09 完成）
 
@@ -168,34 +168,34 @@ cd frontend && npm install && npm run dev
 | POST | `/api/auth/token/` | JWT 登录（access 2h / refresh 7d） | 公开 |
 | POST | `/api/auth/token/refresh/` | 刷新 access | 公开 |
 | GET | `/api/auth/me/` | 当前用户与角色 | 登录 |
-| POST | `/api/auth/register/` | 申请者自助注册（默认待审核，不返回令牌） | 公开 |
-| POST | `/api/auth/registration-status/` | 按账号查询注册审核进度 | 公开 |
-| GET | `/api/auth/registrations/` | 待审核 / 已驳回账号列表 | 管理员 |
-| POST | `/api/auth/registrations/{id}/review/` | 激活或驳回注册账号（`action=approve\|reject`） | 管理员 |
-| GET / POST | `/api/zones/` | 空域分区列表 / 新增 | 读登录，写审核员 |
-| GET / PUT / PATCH / DELETE | `/api/zones/{id}/` | 空域分区维护 | 写审核员 |
-| GET / POST | `/api/no-fly-zones/` | 禁飞区列表 / 新增 | 读登录，写审核员 |
-| GET / PUT / PATCH / DELETE | `/api/no-fly-zones/{id}/` | 禁飞区维护 | 写审核员 |
+| POST | `/api/auth/register/` | 申请者自助注册（默认待预审，不返回令牌） | 公开 |
+| POST | `/api/auth/registration-status/` | 按账号查询注册预审进度 | 公开 |
+| GET | `/api/auth/registrations/` | 待预审 / 退回补正账号列表 | 系统管理员 |
+| POST | `/api/auth/registrations/{id}/review/` | 激活或退回注册账号（`action=approve\|reject`） | 系统管理员 |
+| GET / POST | `/api/zones/` | 空域分区列表 / 新增 | 读登录，写内部预审员 |
+| GET / PUT / PATCH / DELETE | `/api/zones/{id}/` | 空域分区维护 | 写内部预审员 |
+| GET / POST | `/api/no-fly-zones/` | 禁飞区列表 / 新增 | 读登录，写内部预审员 |
+| GET / PUT / PATCH / DELETE | `/api/no-fly-zones/{id}/` | 禁飞区维护 | 写内部预审员 |
 | GET / POST | `/api/applications/` | 申请列表 / 新建草稿 | 登录；申请者只见本人 |
-| GET / PUT / PATCH / DELETE | `/api/applications/{id}/` | 详情 / 修改 / 删除（仅草稿） | 本人或管理员 |
+| GET / PUT / PATCH / DELETE | `/api/applications/{id}/` | 详情 / 修改 / 删除（仅草稿） | 本人或系统管理员 |
 | GET | `/api/applications/{id}/conflicts/` | 冲突预检（纯读、不落库） | 登录 |
 | POST | `/api/applications/{id}/submit/` | 提交；阻断级冲突返回 409 + 判定明细 | 本人 |
-| POST | `/api/applications/{id}/approve/` | 批复，`opinion` 必填 | 审核员 |
-| POST | `/api/applications/{id}/reject/` | 驳回，`opinion` 必填 | 审核员 |
+| POST | `/api/applications/{id}/approve/` | 预审，`opinion` 必填 | 内部预审员 |
+| POST | `/api/applications/{id}/reject/` | 退回，`opinion` 必填 | 内部预审员 |
 | POST | `/api/applications/{id}/cancel/` | 取消 | 本人 |
-| POST | `/api/applications/{id}/revise/` | 已驳回 / 已退回补充 → 草稿 | 本人 |
+| POST | `/api/applications/{id}/revise/` | 退回补正 / 已退回补充 → 草稿 | 本人 |
 | POST | `/api/applications/{id}/attachments/` | 上传附件（multipart，≤10MB） | 本人，仅草稿 |
-| GET | `/api/applications/review-queue/` | 待审核队列 | 审核员 |
-| GET | `/api/operation-logs/` | 操作日志 | 审核员 |
+| GET | `/api/applications/review-queue/` | 待预审队列 | 内部预审员 |
+| GET | `/api/operation-logs/` | 操作日志 | 内部预审员 |
 | GET | `/api/applications/{id}/precheck/` | 合规预审（CMP-* + C-01~C-08 快照，纯读） | 登录 |
-| POST | `/api/applications/{id}/approve-with-conditions/` | 附条件批复，`opinion` + `conditions` | 审核员 |
-| POST | `/api/applications/{id}/return/` | 退回补充，状态 → `returned` | 审核员 |
+| POST | `/api/applications/{id}/approve-with-conditions/` | 附条件预审，`opinion` + `conditions` | 内部预审员 |
+| POST | `/api/applications/{id}/return/` | 退回补充，状态 → `returned` | 内部预审员 |
 | GET | `/api/rules/` | 规则目录、阈值、材料、空域分级、文本缺口说明 | 登录 |
 | POST | `/api/precheck/` | 独立合规预审（任意载荷，纯读、不落库、不改状态） | 登录 |
 | GET | `/api/dashboard/` | 运行概览 KPI / 风险分布 / 未来 7 日计划 | 登录 |
 | GET | `/api/analytics/` | 近 7 日趋势、空域利用率 | 登录 |
-| GET | `/api/command-center/` | 指挥中心：飞行标记、待审任务、风险分布 | 登录 |
-| GET / POST / PUT / PATCH / DELETE | `/api/settings/` | 运行时规则配置（`settings` 表覆盖 `DEFAULT_CONFIG`） | 读登录 / 写审核员 |
+| GET | `/api/command-center/` | 指挥中心：飞行标记、待预审任务、风险分布 | 登录 |
+| GET / POST / PUT / PATCH / DELETE | `/api/settings/` | 运行时规则配置（`settings` 表覆盖 `DEFAULT_CONFIG`） | 读登录 / 写内部预审员 |
 | GET / POST / PATCH / DELETE | `/api/notifications/` | 站内通知（含 `mark-read`） | 本人 |
 | GET / POST / DELETE | `/api/materials/` | 材料库（上传后记录 SHA-256，参与 CMP-MAT 核验） | 登录 |
 | GET / POST / DELETE | `/api/terrain-samples/` | 地形高程样本（AGL 修正插值） | 登录 |
@@ -231,41 +231,41 @@ curl -X POST http://localhost:8000/api/applications/ \
     "drones": [{"model_name":"M300","quantity":8,"operator_name":"操作员"}]
   }'
 
-# 预检 → 提交 → 审核员批复
+# 预检 → 提交 → 内部预审员预审
 curl -H "Authorization: Bearer $TOKEN" .../api/applications/1/conflicts/
 curl -X POST -H "Authorization: Bearer $TOKEN" .../api/applications/1/submit/
 ```
 
 ### 关键行为约定
 
-- **草稿无受理编号**：`application_no` 为 `NULL`（PostgreSQL 下 unique 允许多个
+- **草稿无申报编号**：`application_no` 为 `NULL`（PostgreSQL 下 unique 允许多个
   NULL），提交时才生成 `FA + yyyyMMdd + 四位流水`。
 - **提交**：事务内先取申请单级 advisory lock，跑 `check_conflicts()`；
   `blocking` 直接 409 且不落库，`warning` 允许提交并把快照写入
   `conflict_snapshot`。编号生成另有一把全局锁防撞号。
 - **合规预审**：`POST /api/precheck/` 与 `GET .../precheck/` 都是纯读，不落库、
-  不改状态；输出 `CMP-*` 判定、风险分、AGL 高度对照、M01~M09 清单、审批路径与
+  不改状态；输出 `CMP-*` 判定、风险分、AGL 高度对照、M01~M09 清单、申报路径与
   时间槽容量。提交时服务端会重跑一次并写入 `precheck_json`，前端展示不作为准入依据。
-- **审核四种决定**：`approve`（批复通过）、`approve-with-conditions`（附条件批复，
-  写 `conditions_json`）、`return`（退回补充 → `returned`）、`reject`（驳回）都必须带
-  `opinion`；生成 `ReviewRecord`、备案编号与站内通知，全程只经 `transition()` 改状态，
-  重复审核 / 非法迁移返回 409。`returned` 可经 `revise` 回到草稿。
-- **角色隔离**：申请者只能看本人单据；审核人员与管理员可见全部；
-  非草稿不可修改或删除；规则配置写操作仅审核人员 / 管理员可用。
+- **预审四种决定**：`approve`（预审通过）、`approve-with-conditions`（附条件预审，
+  写 `conditions_json`）、`return`（退回补充 → `returned`）、`reject`（退回）都必须带
+  `opinion`；生成 `ReviewRecord`、申报编号与站内通知，全程只经 `transition()` 改状态，
+  重复预审 / 非法迁移返回 409。`returned` 可经 `revise` 回到草稿。
+- **角色隔离**：申请者只能看本人单据；内部预审员与系统管理员可见全部；
+  非草稿不可修改或删除；规则配置写操作仅内部预审员 / 系统管理员可用。
 
 ### 双门户改造（2026-11-20）
 
 前端拆成两套独立界面，不再让申请者与内部人员共用同一个 DOM：
 
-- `/`（`frontend/index.html`）：**内部工作台**，只接受审核人员 / 管理员登录；
-  顶栏为运行概览、区域登记、审批中心、指挥中心，概览页显示「待审批 N」待办入口。
+- `/`（`frontend/index.html`）：**内部工作台**，只接受内部预审员 / 系统管理员登录；
+  顶栏为运行概览、区域登记、预审中心、指挥中心，概览页显示「待预审 N」待办入口。
 - `/applicant.html`：**申请者服务门户**，独立浅色视觉与导航（我的申请 / 新建申请 / 合规预检），
-  不含审批队列、批复按钮、规则配置与指挥大屏；支持草稿编辑、合规预检、提交受理、
-  撤销与驳回/退回后修改重提，并展示审批意见与批复条件。
+  不含预审队列、预审按钮、规则配置与指挥大屏；支持草稿编辑、合规预检、提交申报、
+  撤销与退回/退回后修改重提，并展示预审意见与预审通过条件。
 
 角色分流由 `frontend/src/roles.js` 根据 `/api/auth/me/` 判定，双方误入都会自动回到正确门户。
 后端同步修复角色脱钩：`User.is_reviewer` 现在同时认 `role` 与 Django `is_staff/is_superuser`，
-`seed_demo` 改为 `update_or_create` 纠正历史账号角色，管理员可正常查看待审队列并批复通过。
+`seed_demo` 改为 `update_or_create` 纠正历史账号角色，系统管理员可正常查看待预审队列并预审通过。
 
 ### 验收命令
 
@@ -282,8 +282,8 @@ npm run verify:ui              # 18 项 jsdom UI 交互闭环（需后端运行�
 npm run verify:flow            # 20 项主流程 UI 闭环（内存后端，不写库）
 npm run verify:boot            # 8 项启动方式浏览器回归（file:// 兜底、自动跳转、登录后启动）
 npm run verify:console         # 20 项四视图 + 双门户浏览器回归（需后端）
-npm run verify:portals         # 10 项双门户结构与管理员权限验收（需后端）
-npm run verify:approval        # 6 项管理员批复端到端验收（真实浏览器，会留 1 份演示申请）
+npm run verify:portals         # 10 项双门户结构与系统管理员权限验收（需后端）
+npm run verify:approval        # 6 项系统管理员预审通过端到端验收（真实浏览器，会留 1 份演示申请）
 npm run verify:live-check      # 6 项实时冲突提示回归（先起 Vite 5173）
 npm run verify:precheck-form   # 8 项预审结果与表单保留浏览器回归（补充，非 14 条门禁）
 npm run build                  # 双入口生产构建（index.html + applicant.html）
@@ -316,8 +316,8 @@ npm run verify:ui            # 18 项 jsdom UI 交互闭环
 npm run verify:flow          # 20 项主流程 UI 闭环（内存后端，不写库）
 npm run verify:boot          # 8 项启动方式浏览器回归（file:// 兜底、自动跳转、登录后启动）
 npm run verify:console       # 20 项四视图 + 双门户浏览器回归（需后端）
-npm run verify:portals       # 10 项双门户结构与管理员权限（需后端）
-npm run verify:approval      # 6 项管理员批复 E2E（需后端；会留 1 份演示申请，测后清理）
+npm run verify:portals       # 10 项双门户结构与系统管理员权限（需后端）
+npm run verify:approval      # 6 项系统管理员预审 E2E（需后端；会留 1 份演示申请，测后清理）
 npm run capture:flow         # Edge headless 实拍界面预览（需 dev server + 后端）
 ```
 
@@ -387,22 +387,22 @@ JWT 登录 → 并发读取 `/api/zones/` 与 `/api/no-fly-zones/`（自动跟�
 
 ## 前端工程 · 主业务流程界面（2026-11-09 完成）
 
-顶栏现有「运行概览 / 区域登记 / 申请审核流程 / 指挥中心」四个导航，登录后默认进入
-运行概览。申请审核流程把 `/api/applications/` 的完整状态机搬到图形界面：
-草稿填报 → C-01 ~ C-08 + CMP-* 合规预检 → 提交受理 → 批复通过 / 附条件批复 /
-退回补充 / 驳回 → 结果归档。四个视图共用顶栏、JWT 会话与状态栏，互不影响。
+顶栏现有「运行概览 / 区域登记 / 申请预审流程 / 指挥中心」四个导航，登录后默认进入
+运行概览。申请预审流程把 `/api/applications/` 的完整状态机搬到图形界面：
+草稿填报 → C-01 ~ C-08 + CMP-* 合规预检 → 提交申报 → 预审通过 / 附条件预审 /
+退回补充 / 退回 → 结果归档。四个视图共用顶栏、JWT 会话与状态栏，互不影响。
 
 ### 界面结构
 
 | 区域 | 内容 |
 |---|---|
-| 顶部流程步骤条 | 5 步（填写草稿 / 冲突预检 / 提交受理 / 审核批复 / 结果归档），按当前状态高亮，已完成的步骤打勾 |
-| 左栏 | 申请单列表（状态筛选、刷新、新建）、审核端「待审核队列」 |
+| 顶部流程步骤条 | 5 步（填写草稿 / 冲突预检 / 提交申报 / 内部预审 / 结果归档），按当前状态高亮，已完成的步骤打勾 |
+| 左栏 | 申请单列表（状态筛选、刷新、新建）、预审端「待预审队列」 |
 | 中栏 | 4 个页签：基本信息、飞行区域、机型与附件、流程记录；底部按状态与角色动态生成操作按钮 |
-| 右栏 | 冲突预检（分级结论 + 逐条判定依据）、审核决定（意见必填）、流程须知 |
+| 右栏 | 冲突预检（分级结论 + 逐条判定依据）、预审决定（意见必填）、流程须知 |
 
 状态徽标、只读态与可用动作由 `availableActions()` 统一推导，服务端权限与状态机
-仍是最终兜底：申请者只见本人单据，审核人员可见全部；非草稿表单整体只读。
+仍是最终兜底：申请者只见本人单据，内部预审员可见全部；非草稿表单整体只读。
 
 ### 飞行区域录入
 
@@ -423,12 +423,12 @@ JWT 登录 → 并发读取 `/api/zones/` 与 `/api/no-fly-zones/`（自动跟�
 - **预检纯读**：`GET .../conflicts/` 不改状态、不落库；未保存的草稿会先自动保存
   再预检，避免「界面一份、服务端一份」。
 - **阻断级提交**：后端返回 409 且把判定明细放在 `detail` 里，前端用
-  `conflictFromError()` 解包并直接渲染 C-xx 明细，申请保持草稿、不生成受理编号。
+  `conflictFromError()` 解包并直接渲染 C-xx 明细，申请保持草稿、不生成申报编号。
 - **提示级提交**：允许提交，冲突快照写入申请单并在「流程记录」页展示。
-- **审核意见必填**：前端拦截空意见，服务端 `transition()` 再校验一次；
-  重复审核 / 非法迁移由 409 兜底。
-- **流程记录**：状态时间线、`ReviewRecord` 审核意见、提交时的冲突快照，
-  审核人员额外可见 `/api/operation-logs/` 最近 20 条业务日志。
+- **预审意见必填**：前端拦截空意见，服务端 `transition()` 再校验一次；
+  重复预审 / 非法迁移由 409 兜底。
+- **流程记录**：状态时间线、`ReviewRecord` 预审意见、提交时的冲突快照，
+  内部预审员额外可见 `/api/operation-logs/` 最近 20 条业务日志。
 - **附件**：草稿阶段可上传（≤10MB），Vite 的 `/media` 代理供下载预览。
 
 ### 验收结果（2026-11-09）
@@ -436,7 +436,7 @@ JWT 登录 → 并发读取 `/api/zones/` 与 `/api/no-fly-zones/`（自动跟�
 | 项目 | 结果 |
 |---|---|
 | `npm test` | 33 / 33（新增 14 项申请单载荷、校验、冲突归一化、动作矩阵单测） |
-| `npm run verify:flow` | 20 / 20（jsdom + 内存后端：草稿→预检→提交→409 阻断→驳回→退回修改→批复） |
+| `npm run verify:flow` | 20 / 20（jsdom + 内存后端：草稿→预检→提交→409 阻断→退回→退回修改→预审） |
 | `npm run verify:ui` | 18 / 18 回归（既有区域登记 UI 闭环未受影响） |
 | `npm run verify:closure` | 32 / 32 回归（真实 HTTP 闭环未受影响） |
 | `npm run verify:boot` | 8 / 8（真实浏览器：file:// 兜底、自动跳转、登录后启动、登录闭环） |
@@ -444,7 +444,7 @@ JWT 登录 → 并发读取 `/api/zones/` 与 `/api/no-fly-zones/`（自动跟�
 | 真实浏览器 | Edge headless 实拍 1600 / 900，无横向溢出；截图见 `output/界面预览/07 ~ 12` |
 
 `verify:flow` 使用内存 mock 后端，**不写真实数据库**；`capture:flow` 会在本地
-开发库留下 1 条演示申请（受理编号 `FA202611090001`），用于让审核队列与流程记录
+开发库留下 1 条演示申请（申报编号 `FA202611090001`），用于让预审队列与流程记录
 有真实内容，可用 Django 后台按需删除。
 
 ## 参考平台能力移植（2026-11-11）
@@ -459,12 +459,12 @@ PostGIS 架构、JWT、状态机、C-01~C-08 空间冲突检测与高德适配�
 
 | 参考源码 | 本项目落点 | 实现要点 |
 |---|---|---|
-| `db.js` 表 `users` / `airspace_zones` / `applications` | `accounts` / `airspace` / `applications` 扩展 | 空域补 `strictness`、`capacity`、生效时段、`rule_text`、`source`、`color`、`version`；申请单补主办单位、起降点、AGL、机型分级、材料/预审/审批路径 JSON、备案号、软锁等 |
+| `db.js` 表 `users` / `airspace_zones` / `applications` | `accounts` / `airspace` / `applications` 扩展 | 空域补 `strictness`、`capacity`、生效时段、`rule_text`、`source`、`color`、`version`；申请单补主办单位、起降点、AGL、机型分级、材料/预审/申报路径 JSON、备案号、软锁等 |
 | `db.js` 表 `notifications` / `settings` / `material_files` / `terrain_samples` | `compliance/models.py` 四张新表 | 站内通知、运行时规则配置、材料文件（SHA-256）、地形高程样本；迁移 `compliance/0001_initial.py` |
 | `geometry.js` | `compliance/geometry.py` | `rectangle` / `polygonsOf` / `pointInRing` / `bboxOfGeometry` / `projectAreaM2` / `polygonIntersectionAreaM2` / `segmentsIntersect` / `intersects` / `altitudeOverlaps` / `zoneAtPoint` / `intersectingZones` / `classifyUav` 等；六级严格度 `SUITABLE 0` → `NO_FLY 5` |
-| `rules.js` 常量与函数 | `compliance/rules.py` | `MATERIALS` M01~M09、`RISK_WEIGHTS`、`DEFAULT_CONFIG`、`RULE_CATALOG`、风险评分、法定申报时限、材料条件、审批路径、合规预审、时间槽/容量/垂直间隔检测 |
+| `rules.js` 常量与函数 | `compliance/rules.py` | `MATERIALS` M01~M09、`RISK_WEIGHTS`、`DEFAULT_CONFIG`、`RULE_CATALOG`、风险评分、法定申报时限、材料条件、申报路径、合规预审、时间槽/容量/垂直间隔检测 |
 | 规则引擎与 ORM 的粘合 | `compliance/services.py` | `readZones()` 等价结构、申请单载荷转换、预检写回、KPI / 趋势 / 空域利用率 / 大屏聚合 |
-| 工作台 / 报告 / 大屏 CSS | `frontend/src/console.css`、`views/console.js`、`views/command.js`、`index.html` | 运行概览、独立预审报告、指挥中心大屏、审核台四种决定 |
+| 工作台 / 报告 / 大屏 CSS | `frontend/src/console.css`、`views/console.js`、`views/command.js`、`index.html` | 运行概览、独立预审报告、指挥中心大屏、预审台四种决定 |
 
 ### 规则引擎要点
 
@@ -494,7 +494,7 @@ PostGIS 架构、JWT、状态机、C-01~C-08 空间冲突检测与高德适配�
 
 后端同时输出参考结构的 camelCase / `PASS|WARN|BLOCK` 级别和旧前端需要的
 snake_case 别名；前端 `normalizePrecheck()` / `normalizeComplianceResult()` 双向兼容。
-状态机新增 `returned` 与审核动作 `conditional` / `return`，`ReviewRecord.Action`
+状态机新增 `returned` 与预审动作 `conditional` / `return`，`ReviewRecord.Action`
 同步增加 `CONDITIONAL` / `RETURN`，旧状态与旧端点行为不变。
 
 ### 四个视图
@@ -502,9 +502,9 @@ snake_case 别名；前端 `normalizePrecheck()` / `normalizeComplianceResult()`
 | 视图 | 内容 |
 |---|---|
 | 运行概览（默认） | 8 张 KPI、近 7 日趋势、风险分布、站内通知、未来 7 日计划、M01~M09 材料库与上传、运行时规则配置、空域利用率、CMP 规则目录 |
-| 独立合规预审 | 任意载荷调用 `/api/precheck/`，展示评分环、AGL 高度对照、审批路径建议、CMP 判定清单、材料清单、时段容量 |
-| 区域登记 / 申请审核 | 原有能力；审核台扩展为「批复通过 / 附条件批复 / 退回补充 / 驳回」四种决定，流程记录展示风险报告与冲突快照 |
-| 指挥中心 | 自绘 SVG 经纬度网格 + 风险色标记、近期飞行、待审任务、趋势、风险环、空域利用率与搜索 |
+| 独立合规预审 | 任意载荷调用 `/api/precheck/`，展示评分环、AGL 高度对照、申报路径建议、CMP 判定清单、材料清单、时段容量 |
+| 区域登记 / 申请预审 | 原有能力；预审台扩展为「预审通过 / 附条件预审 / 退回补充 / 退回」四种决定，流程记录展示风险报告与冲突快照 |
+| 指挥中心 | 自绘 SVG 经纬度网格 + 风险色标记、近期飞行、待预审任务、趋势、风险环、空域利用率与搜索 |
 
 四个视图共用顶栏与 JWT 会话，`main.js` 的 `PANEL_IDS` 显式映射视图名到面板 id
 （区域登记是历史 id `areaPanel`）。**不要改回 `${view}Panel` 拼接**，否则
@@ -552,7 +552,7 @@ snake_case 别名；前端 `normalizePrecheck()` / `normalizeComplianceResult()`
   禁止 `queryset.update(status=...)`，后台表单中状态字段已置为只读。
 - **冲突检测**：`check_conflicts()` 是纯读函数，可独立单元测试；
   `apply_check_result()` 负责把结果写回申请单。
-- **提交 / 批复并发**：必须包在 `transaction.atomic()` 内，并取
+- **提交 / 预审并发**：必须包在 `transaction.atomic()` 内，并取
   `pg_advisory_xact_lock`（申请单级键 = `8_000_000 + pk`；编号生成全局键
   `7_000_001`）。`select_for_update()` 不要叠加 nullable FK 的
   `select_related()`，否则 PostgreSQL 报
@@ -574,13 +574,13 @@ snake_case 别名；前端 `normalizePrecheck()` / `normalizeComplianceResult()`
 
 ## 已知待办
 
-- [x] 接口层：JWT、申请 CRUD、冲突预检与提交、审核批复、空域/禁飞区 GeoJSON 写入
+- [x] 接口层：JWT、申请 CRUD、冲突预检与提交、内部预审、空域/禁飞区 GeoJSON 写入
 - [x] `check_conflicts()` 基础单测（C-01 / C-06 / C-08 场景已覆盖）
 - [x] 前端工程：原型迁入 Vite，接通 JWT 登录与 `/api/zones/`、
       `/api/no-fly-zones/` 写入，完成绘制 → 落库 → 回读闭环
-- [x] 参考平台合规规则引擎：`CMP-*` 判定、风险评分、M01~M09 材料、审批路径、
+- [x] 参考平台合规规则引擎：`CMP-*` 判定、风险评分、M01~M09 材料、申报路径、
       时间槽容量、地形高程、站内通知、运行时配置（2026-11-11）
-- [x] 运行概览、独立合规预审报告、指挥中心大屏、审核台四种决定（2026-11-11）
+- [x] 运行概览、独立合规预审报告、指挥中心大屏、预审台四种决定（2026-11-11）
 - [ ] 补齐 C-02 ~ C-05、C-07 的规则级单元测试
 - [ ] 参考 PDF 仅含前 30 页源码与后 30 页 CSS，服务端路由 / 前端组件源码未提供；
       中文展示文案按规则语义补全并以 `REFERENCE_TEXT_GAP` 标注，如需逐字对齐需完整源码

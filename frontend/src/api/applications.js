@@ -23,10 +23,10 @@ export const STATUS = Object.freeze({
 
 export const STATUS_META = Object.freeze({
   draft: { label: '草稿', tone: 'slate', step: 1, hint: '补充申请信息后保存草稿，随时可修改' },
-  submitted: { label: '待审核', tone: 'blue', step: 4, hint: '已生成受理编号，等待审核人员批复' },
-  approved: { label: '已批复', tone: 'green', step: 5, hint: '申请已通过，请按批复意见组织飞行' },
-  rejected: { label: '已驳回', tone: 'red', step: 5, hint: '可退回草稿修改后重新提交' },
-  returned: { label: '退回补充', tone: 'amber', step: 3, hint: '按审核意见补充材料后退回草稿重新提交' },
+  submitted: { label: '待预审', tone: 'blue', step: 4, hint: '已生成申报编号，等待内部预审员预审' },
+  approved: { label: '预审通过', tone: 'green', step: 5, hint: '申请已通过，请按预审意见组织飞行' },
+  rejected: { label: '退回补正', tone: 'red', step: 5, hint: '可退回草稿修改后重新提交' },
+  returned: { label: '退回补充', tone: 'amber', step: 3, hint: '按预审意见补充材料后退回草稿重新提交' },
   cancelled: { label: '已取消', tone: 'slate', step: 5, hint: '申请已由申请人取消' },
   expired: { label: '已过期', tone: 'slate', step: 5, hint: '申请已过期归档' },
 });
@@ -35,9 +35,9 @@ export const STATUS_META = Object.freeze({
 export const FLOW_STEPS = Object.freeze([
   { key: 'draft', no: '01', label: '填写草稿', desc: '申请信息 / 飞行区域 / 机型' },
   { key: 'precheck', no: '02', label: '合规预检', desc: 'C-01~C-08 + CMP-* 规则判定' },
-  { key: 'submit', no: '03', label: '提交受理', desc: '生成受理编号与冲突快照' },
-  { key: 'review', no: '04', label: '审核批复', desc: '意见必填、全程留痕' },
-  { key: 'result', no: '05', label: '结果归档', desc: '批复 / 驳回 / 退回修改' },
+  { key: 'submit', no: '03', label: '提交申报', desc: '生成申报编号与冲突快照' },
+  { key: 'review', no: '04', label: '内部预审', desc: '意见必填、全程留痕' },
+  { key: 'result', no: '05', label: '结果归档', desc: '预审通过 / 退回补正 / 退回修改' },
 ]);
 
 export const PURPOSES = Object.freeze([
@@ -421,7 +421,7 @@ export function applicationSummary(app) {
   return {
     id: a.id,
     title: a.title || '(未命名申请)',
-    no: a.application_no || '草稿 · 无受理编号',
+    no: a.application_no || '草稿 · 无申报编号',
     status: a.status || STATUS.DRAFT,
     statusLabel: meta.label,
     tone: meta.tone,

@@ -86,7 +86,7 @@ async function main() {
 
     const me = await reviewer.auth.me();
     check('/api/auth/me/ 返回当前用户', () => assert.equal(me.username, REVIEWER.username));
-    check('当前账号具备写入权限（审核人员）', () => assert.equal(me.is_reviewer, true));
+    check('当前账号具备写入权限（内部预审员）', () => assert.equal(me.is_reviewer, true));
 
     /* ---------- 2. 读取服务端图层 ---------- */
     const initial = await reviewer.areas.listAll();
@@ -199,7 +199,7 @@ async function main() {
     try {
       await applicant.auth.login(APPLICANT.username, APPLICANT.password);
       const applicantMe = await applicant.auth.me();
-      check('申请者账号可登录且非审核员', () => assert.equal(applicantMe.is_reviewer, false));
+      check('申请者账号可登录且非内部预审员', () => assert.equal(applicantMe.is_reviewer, false));
       await applicant.areas.listAll();
       check('申请者可读取图层', () => { permissionOk = true; });
       let rejected = false;

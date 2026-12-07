@@ -1,5 +1,5 @@
 /* =========================================================================
-   主业务流程视图 · 飞行申请 / 冲突预检 / 审核批复
+   主业务流程视图 · 飞行申请 / 冲突预检 / 内部预审
    沿用 styles.css 的 AIRSPACE OPS 设计令牌
    ========================================================================= */
 
@@ -387,7 +387,7 @@ button:disabled { opacity: .48; cursor: not-allowed; }
 .log-item small { flex: 1 1 100%; color: var(--muted); word-break: break-all; font-size: 9.5px; }
 
 /* =========================================================================
-   右栏：冲突预检 / 审核决定
+   右栏：冲突预检 / 预审决定
    ========================================================================= */
 .conflict-empty {
   display: flex; flex-direction: column; gap: 5px; text-align: center;
@@ -596,7 +596,7 @@ button:disabled { opacity: .48; cursor: not-allowed; }
 .checklist span.missing { color: var(--warn); border-color: var(--warn-line); background: var(--warn-bg); }
 .checklist span.missing::before { content: '\0021'; font-weight: 700; color: var(--warn); }
 
-/* 审批路径建议 */
+/* 申报路径建议 */
 .risk-rec { margin-top: 4px; display: flex; flex-direction: column; gap: 7px; }
 .rec-line {
   display: flex; align-items: center; gap: 8px;

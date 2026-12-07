@@ -2,7 +2,7 @@
  * 应用入口：组装 API 客户端、登录视图与两个业务视图。
  *
  * - 区域登记工作台：空域 / 禁飞区的绘制与落库闭环
- * - 申请审核流程：草稿 -> 冲突预检 -> 提交受理 -> 审核批复 -> 归档
+ * - 申请预审流程：草稿 -> 冲突预检 -> 提交申报 -> 内部预审 -> 归档
  *
  * 后端默认通过 Vite 代理访问（/api -> http://localhost:8000）。
  */
@@ -61,7 +61,7 @@ function setView(name) {
   });
   if (activeView === 'flow') {
     flow.activate();
-    setStatus('主业务流程：草稿 → 合规预检 → 提交受理 → 审核批复 → 结果归档');
+    setStatus('主业务流程：草稿 → 合规预检 → 提交申报 → 内部预审 → 结果归档');
   } else if (activeView === 'console') {
     consoleView.activate();
     accountReview.activate();
@@ -87,7 +87,7 @@ function clearReviewInbox() {
   if (banner) banner.hidden = true;
 }
 
-/** 待审批入口只对内部人员显示，数量来自真实审核队列。 */
+/** 待预审入口只对内部人员显示，数量来自真实预审队列。 */
 async function refreshReviewInbox(me) {
   if (!isInternalUser(me)) { clearReviewInbox(); return; }
   try {
@@ -96,7 +96,7 @@ async function refreshReviewInbox(me) {
     const count = Array.isArray(queue) ? queue.length : (queue?.count ?? 0);
     const badge = $('pendingReviewBadge');
     if (badge) {
-      badge.textContent = `待审批 ${count}`;
+      badge.textContent = `待预审 ${count}`;
       badge.hidden = false;
     }
     const banner = $('cReviewBanner');
@@ -151,7 +151,7 @@ const login = mountLogin({
       // 附加视图加载失败不应把已登录的用户踢回登录页
       for (const [label, view] of [
         ['申请流程', flow], ['运行概览', consoleView], ['指挥中心', commandView],
-        ['注册账号审核', accountReview],
+        ['注册账号预审', accountReview],
       ]) {
         try { await view.enter(me); }
         catch (err) { setStatus(`${label}数据加载失败：${err.message}`, 'error'); }
@@ -183,7 +183,7 @@ async function boot() {
       await workbench.enter(me);
       for (const [label, view] of [
         ['申请流程', flow], ['运行概览', consoleView], ['指挥中心', commandView],
-        ['注册账号审核', accountReview],
+        ['注册账号预审', accountReview],
       ]) {
         try { await view.enter(me); }
         catch (err) { setStatus(`${label}数据加载失败：${err.message}`, 'error'); }

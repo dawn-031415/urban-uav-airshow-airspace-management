@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0B1F36">
-  <meta name="description" content="城市无人机飞行表演空域管理系统 · 内部工作台（审批 / 空域登记 / 运行态势）">
+  <meta name="description" content="城市无人机飞行表演空域管理系统 · 内部工作台（预审 / 空域登记 / 运行态势）">
   <title>内部工作台 · 城市无人机飞行表演空域管理系统</title>
 
   <!--
@@ -13,6 +13,16 @@
     此时用这一层自包含样式盖住「无样式的残页」，给出可操作的启动指引。
   -->
   <style data-boot-guide>
+    .tool-disclaimer {
+      position: relative; z-index: 50; display: flex; align-items: center;
+      justify-content: center; gap: 10px; flex-wrap: wrap;
+      min-height: 34px; padding: 6px 18px; box-sizing: border-box;
+      background: #FFF8E9; color: #5A3B0A; border-bottom: 1px solid #F0DFB9;
+      font: 12px/1.5 "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+      text-align: center;
+    }
+    .tool-disclaimer b { color: #8A5A00; letter-spacing: .03em; }
+    .tool-disclaimer span { color: #5A3B0A; }
     #bootGuide[hidden] { display: none !important; }
     .boot-guide-on body { margin: 0; min-height: 100vh; background: #0B1F36; }
     .boot-guide-on body > section, .boot-guide-on body > #toast { display: none !important; }
@@ -75,6 +85,12 @@
 </head>
 <body>
 
+<!-- ============ 申报辅助工具定位声明（双门户均展示，不产生行政许可） ============ -->
+<div class="tool-disclaimer" data-role="assistant-tool-note" role="note">
+  <b>申报辅助工具声明</b>
+  <span>本系统为主办方申报辅助工具，不产生行政许可；正式申请与大型活动安全许可须通过 UOM、公安等官方渠道办理。</span>
+</div>
+
 <!-- ============ 登录 ============ -->
 <section id="loginView" class="login-view">
   <div class="login-shell">
@@ -122,8 +138,8 @@
 
         <div class="hero-copy">
           <span class="eyebrow"><i></i> 内部工作台 · INTERNAL OPS</span>
-          <h1>审批、空域与态势<br><em>一屏掌控</em></h1>
-          <p>飞行申请批复、空域与禁飞区划定、运行态势研判，<br>仅面向审核人员与管理员开放。</p>
+          <h1>预审、空域与态势<br><em>一屏掌控</em></h1>
+          <p>飞行申请预审、空域与禁飞区划定、运行态势研判，<br>仅面向内部预审员与系统管理员开放。</p>
         </div>
 
         <ul class="hero-feats">
@@ -142,7 +158,7 @@
         <div class="login-card-head">
           <span class="login-kicker">INTERNAL ACCESS ONLY</span>
           <h2>内部工作台登录</h2>
-          <p>仅限审核人员 / 管理员；申请者请前往服务门户提交申请</p>
+          <p>仅限内部预审员 / 系统管理员；申请者请前往服务门户提交申请</p>
         </div>
 
         <form id="loginForm" class="login-form" autocomplete="on">
@@ -173,10 +189,10 @@
           <div class="demo-head"><b>演示账号</b><span>点击一键填入</span></div>
           <div class="demo-list">
             <button type="button" class="demo-chip" data-user="reviewer01" data-pass="rev123456">
-              <span class="chip-role">审核人员</span><code>reviewer01</code><span class="chip-perm">可审批</span>
+              <span class="chip-role">内部预审员</span><code>reviewer01</code><span class="chip-perm">可预审</span>
             </button>
             <button type="button" class="demo-chip" data-user="admin01" data-pass="adm123456">
-              <span class="chip-role">管理员</span><code>admin01</code><span class="chip-perm">可审批</span>
+              <span class="chip-role">系统管理员</span><code>admin01</code><span class="chip-perm">可预审</span>
             </button>
           </div>
           <a class="portal-switch" href="./applicant.html">我是申请者？前往服务门户 →</a>
@@ -185,8 +201,8 @@
         <details class="login-tip">
           <summary>权限说明与合规提示 <span class="tip-arrow" aria-hidden="true">⌄</span></summary>
           <div class="tip-body">
-            <b>角色隔离：</b>本页仅接受内部账号。审核人员 / 管理员可在「审批中心」查看待审队列并批复通过、
-            附条件批复、退回补充或驳回；申请者账号在此登录会自动跳转申请者服务门户。<br>
+            <b>角色隔离：</b>本页仅接受内部账号。内部预审员 / 系统管理员可在「预审中心」查看待预审队列并预审通过、
+            附条件预审、退回补充或退回；申请者账号在此登录会自动跳转申请者服务门户。<br>
             底图服务商仅限合规白名单，未配置 Key 时自动降级为无底图坐标画板（仅经纬度网格，不是地图产品）。
             演示坐标一律为虚构值，禁止录入真实敏感坐标。
           </div>
@@ -214,7 +230,7 @@
     <nav class="main-nav" aria-label="主导航">
       <button type="button" id="navConsole" class="nav-tab active" data-view="console" aria-current="page">运行概览</button>
       <button type="button" id="navAreas" class="nav-tab" data-view="areas">区域登记</button>
-      <button type="button" id="navFlow" class="nav-tab" data-view="flow">审批中心</button>
+      <button type="button" id="navFlow" class="nav-tab" data-view="flow">预审中心</button>
       <button type="button" id="navCommand" class="nav-tab" data-view="command">指挥中心</button>
     </nav>
     <div class="topbar-right">
@@ -233,7 +249,7 @@
         <div>
           <span class="console-kicker">LOW-ALTITUDE OPERATIONS · 运行概览</span>
           <h2>低空运行与合规态势</h2>
-          <p>规则引擎、风险评分、材料核验与审批路径在同一套阈值下运行，全部数据来自服务端实时聚合。</p>
+          <p>规则引擎、风险评分、材料核验与申报路径在同一套阈值下运行，全部数据来自服务端实时聚合。</p>
         </div>
         <div class="console-hero-side">
           <span id="cGenerated" class="console-clock"></span>
@@ -244,10 +260,10 @@
       <div id="cReviewBanner" class="review-banner" hidden>
         <div class="review-banner-icon" aria-hidden="true">✓</div>
         <div class="review-banner-copy">
-          <b>审批待办</b>
-          <span>当前有 <strong class="review-banner-count">0</strong> 份申请等待批复，请及时进入审批中心处理。</span>
+          <b>预审待办</b>
+          <span>当前有 <strong class="review-banner-count">0</strong> 份申请等待预审，请及时进入预审中心处理。</span>
         </div>
-        <button type="button" id="cBtnGoReview" class="primary">进入审批中心 →</button>
+        <button type="button" id="cBtnGoReview" class="primary">进入预审中心 →</button>
       </div>
 
       <div id="cKpiGrid" class="kpi-grid"></div>
@@ -311,12 +327,12 @@
         </section>
 
         <section id="cRegistrationPanel" class="c-panel c-span-2" hidden>
-          <div class="c-panel-head"><div><h3>注册账号审核</h3><p>申请者自助注册默认待审核，仅管理员可激活或驳回</p></div></div>
+          <div class="c-panel-head"><div><h3>注册账号预审</h3><p>申请者自助注册默认待预审，仅系统管理员可激活或退回</p></div></div>
           <div class="c-panel-body"><div id="cRegistrationList" class="list-stack"></div></div>
         </section>
 
         <section class="c-panel">
-          <div class="c-panel-head"><div><h3>未来 7 日起飞计划</h3><p>已受理 / 已批复</p></div></div>
+          <div class="c-panel-head"><div><h3>未来 7 日起飞计划</h3><p>已提交 / 预审通过</p></div></div>
           <div class="c-panel-body flush"><div id="cUpcoming" class="list-stack"></div></div>
         </section>
 
@@ -534,14 +550,14 @@
 
   </div><!-- /#areaPanel -->
 
-  <!-- ============ 主业务流程：飞行申请 / 冲突预检 / 审核批复 ============ -->
+  <!-- ============ 主业务流程：飞行申请 / 冲突预检 / 内部预审 ============ -->
   <div id="flowPanel" class="view-panel" hidden>
 
     <div class="flow-intro">
       <div class="flow-intro-head">
         <div class="flow-intro-copy">
           <span class="flow-kicker">MAIN WORKFLOW · 主业务流程</span>
-          <h2>飞行申请 · 冲突预检 · 审核批复</h2>
+          <h2>飞行申请 · 冲突预检 · 内部预审</h2>
           <p>从草稿填报到受理归档，全部经服务端状态机与规则引擎判定，操作全程留痕。</p>
         </div>
         <div class="flow-role" id="flowRole"></div>
@@ -551,7 +567,7 @@
 
     <div class="flow-shell">
 
-      <!-- 左栏：申请单列表与审核队列 -->
+      <!-- 左栏：申请单列表与预审队列 -->
       <aside class="flow-col flow-list-col">
         <section class="card flow-card">
           <div class="card-head"><span class="card-idx">01</span><h2>申请单</h2><span id="appCount" class="count">(0)</span></div>
@@ -559,9 +575,9 @@
             <select id="appFilter" aria-label="按状态筛选">
               <option value="">全部状态</option>
               <option value="draft">草稿</option>
-              <option value="submitted">待审核</option>
-              <option value="approved">已批复</option>
-              <option value="rejected">已驳回</option>
+              <option value="submitted">待预审</option>
+              <option value="approved">预审通过</option>
+              <option value="rejected">退回补正</option>
               <option value="cancelled">已取消</option>
               <option value="expired">已过期</option>
             </select>
@@ -572,7 +588,7 @@
         </section>
 
         <section class="card flow-card" id="queueCard" hidden>
-          <div class="card-head"><span class="card-idx">02</span><h2>待审核队列</h2><span id="queueCount" class="count">(0)</span></div>
+          <div class="card-head"><span class="card-idx">02</span><h2>待预审队列</h2><span id="queueCount" class="count">(0)</span></div>
           <div class="queue-list" id="queueList"></div>
         </section>
       </aside>
@@ -709,7 +725,7 @@
           <div class="tab-panel" data-panel="history" hidden>
             <div class="section-title">状态流转</div>
             <ol class="timeline" id="appTimeline"></ol>
-            <div class="section-title">审核意见</div>
+            <div class="section-title">预审意见</div>
             <div id="reviewList" class="review-list"></div>
             <div class="section-title">冲突快照（提交时写入）</div>
             <div id="snapshotBox" class="snapshot-box"></div>
@@ -741,7 +757,7 @@
               <div id="riskMaterials" class="risk-materials"></div>
             </div>
             <div class="risk-card">
-              <div class="card-head"><span class="card-idx">A</span><h3>审批路径建议</h3></div>
+              <div class="card-head"><span class="card-idx">A</span><h3>申报路径建议</h3></div>
               <div id="riskRec" class="risk-rec"></div>
             </div>
           </div>
@@ -753,7 +769,7 @@
         </div>
       </section>
 
-      <!-- 右栏：冲突预检与审核决定 -->
+      <!-- 右栏：冲突预检与预审决定 -->
       <aside class="flow-col flow-aside-col">
         <section class="card flow-card">
           <div class="card-head"><span class="card-idx">03</span><h2>冲突预检</h2><span class="card-tag" id="ruleVersion">规则 v1</span></div>
@@ -764,27 +780,27 @@
         </section>
 
         <section class="card flow-card" id="reviewCard">
-          <div class="card-head"><span class="card-idx">04</span><h2>审核决定</h2></div>
-          <label for="reviewOpinion">审核意见（必填）</label>
-          <textarea id="reviewOpinion" placeholder="请填写批复或驳回依据，将写入审核记录与操作日志"></textarea>
-          <label for="reviewConditions">批复附加条件（附条件批复时填写，用逗号分隔）</label>
+          <div class="card-head"><span class="card-idx">04</span><h2>预审决定</h2></div>
+          <label for="reviewOpinion">预审意见（必填）</label>
+          <textarea id="reviewOpinion" placeholder="请填写预审或退回依据，将写入预审记录与操作日志"></textarea>
+          <label for="reviewConditions">预审附加条件（附条件预审时填写，用逗号分隔）</label>
           <input type="text" id="reviewConditions" placeholder="如：限真高 90 米、避开主干道、现场核查通过后方可起飞">
           <div class="review-decisions">
-            <button id="btnApprove" class="success">批复通过</button>
-            <button id="btnApproveConditional">附条件批复</button>
+            <button id="btnApprove" class="success">预审通过</button>
+            <button id="btnApproveConditional">附条件预审</button>
             <button id="btnReturn">退回补充</button>
-            <button id="btnReject" class="danger">驳回申请</button>
+            <button id="btnReject" class="danger">退回补正</button>
           </div>
-          <p class="hint">四种审核决定均经服务端状态机执行；批复会生成备案编号，附条件批复写入 conditions_json。</p>
+          <p class="hint">四种预审决定均经服务端状态机执行；预审通过会生成申报编号，附条件预审写入 conditions_json。</p>
         </section>
 
         <section class="card flow-card">
           <div class="card-head"><span class="card-idx">05</span><h2>流程须知</h2></div>
           <ul class="rule-notes">
             <li><b>阻断级冲突</b>提交时返回 409 并附判定明细，申请不落库、不生成编号。</li>
-            <li><b>提示级冲突</b>允许提交，判定快照写入申请单，供审核人员参考。</li>
+            <li><b>提示级冲突</b>允许提交，判定快照写入申请单，供内部预审员参考。</li>
             <li><b>草稿无编号</b>，提交时才生成 <code>FA + 日期 + 四位流水</code>。</li>
-            <li><b>角色隔离</b>：申请者只见本人单据；审核人员可见全部并批复。</li>
+            <li><b>角色隔离</b>：申请者只见本人单据；内部预审员可见全部并预审。</li>
           </ul>
         </section>
       </aside>
@@ -833,10 +849,10 @@
 
       <aside class="hud-panel command-right-panel">
         <div class="hud-panel-head"><div><span>RISK &amp; TASKS</span><h2>风险与待办</h2></div>
-          <span class="hud-tag warn">审核中</span></div>
+          <span class="hud-tag warn">预审中</span></div>
         <div class="command-score" id="cCommandScore"></div>
         <div class="command-risk-bars" id="cCommandRisk"></div>
-        <div class="hud-subtitle"><span>待审核任务</span></div>
+        <div class="hud-subtitle"><span>待预审任务</span></div>
         <div class="command-task-list" id="cCommandTasks"></div>
         <div class="hud-subtitle"><span>空域利用率</span></div>
         <div class="command-airspace-bars" id="cCommandUtil"></div>
@@ -845,7 +861,7 @@
       <div class="command-search-wrap">
         <div class="command-search-box">
           <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="5.5"/><path d="M13 13l4 4"/></svg>
-          <input id="cCommandSearch" type="search" placeholder="搜索申请名称 / 受理编号…" aria-label="搜索申请">
+          <input id="cCommandSearch" type="search" placeholder="搜索申请名称 / 申报编号…" aria-label="搜索申请">
         </div>
       </div>
 

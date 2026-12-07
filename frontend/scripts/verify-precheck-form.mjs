@@ -7,6 +7,7 @@
  * 说明：本脚本属于补充回归，不计入 14 条固定门禁。
  */
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -14,6 +15,9 @@ const PORT = Number(process.env.PRECHECK_PORT || 9357);
 const EDGE = process.env.EDGE_PATH
   || 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const profile = path.join(os.tmpdir(), `wb-precheck-form-${Date.now()}`);
+const SHOT_DIR = process.env.PRECHECK_SHOT_DIR
+  ? path.resolve(process.env.PRECHECK_SHOT_DIR) : null;
+if (SHOT_DIR) fs.mkdirSync(SHOT_DIR, { recursive: true });
 const edge = spawn(EDGE, [
   '--headless=new', '--disable-gpu', '--no-sandbox',
   `--remote-debugging-port=${PORT}`, `--user-data-dir=${profile}`,
@@ -57,6 +61,12 @@ async function until(expression, timeout = 20000) {
     await sleep(200);
   }
   return false;
+}
+async function shot(name) {
+  if (!SHOT_DIR) return;
+  const r = await cmd('Page.captureScreenshot', { format: 'png', fromSurface: true });
+  fs.writeFileSync(path.join(SHOT_DIR, name), Buffer.from(r.data, 'base64'));
+  console.log(`SHOT ${name}`);
 }
 const snapshot = `JSON.stringify({
   title: document.getElementById('apTitle').value,
@@ -106,6 +116,7 @@ try {
   check('预审结果原位展开并高亮', !after.resultHidden && after.hasReport && after.flash);
   check('预审后表单未被清空', after.title === before.title && after.ringLen === before.ringLen);
   check('状态栏保留预审结论', after.status.includes('合规预审完成'), after.status);
+  await shot('29_FR030_预审结果原位展开.png');
 
   await ev("document.querySelector('[data-view=\"mine\"]').click()");
   await sleep(200);
@@ -126,6 +137,7 @@ try {
   await sleep(400);
   const cleared = JSON.parse(await ev(snapshot));
   check('清空按钮清掉表单与缓存', cleared.title === '' && cleared.ringLen <= 2 && !cleared.cache);
+  await shot('30_FR030_清空按钮.png');
 
   await ev("document.getElementById('apBtnPrecheckForm').click()");
   await sleep(2500);
