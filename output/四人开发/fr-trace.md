@@ -2,14 +2,15 @@
 
 > T-A03 产出。输入：`output/软件工程全套文档/content/02_软件需求规格说明书.md` 第 3.1 节（FR-001~FR-026 共 26 条）、`content/05_详细设计说明书.md`、`api-contract.md`（T-A02）。
 > 2026-11-29 新增 FR-027（申请者注册与管理员审核激活，V1.1 增量），不在原始 02 号需求说明书内，属于本轮用户确认的需求追加。
-> 2026-12-01 新增 FR-030（预审结果与表单修复，交互层增量）；FR-028/029 预留给取消申请与审核员管理任务书，待队员实现后登记。
+> 2026-12-01 新增 FR-030（预审结果与表单修复，交互层增量）；FR-028/029 对应取消申请与审核员管理，2026-12-04 正式启用为待补行。
+> 2026-12-02 追加 FR-031/032（多机型 / 草稿附件）；2026-12-04 追加 FR-033~040（申报辅助工具九项），均为待实施增量，详见 `_事实基线.md` §6。
 > 状态列只有三值：**已覆盖 / 待补 / 范围外**。
 > 判据（用户确认）：**「已覆盖」= 有明确代码落点 + 有能实际执行到的验收命令**；只有落点而验证命令缺失或只做 DOM 存在性检查的，记「待补」并写清缺口。
 > 不修改 02 号需求规格说明书本身；本表只作内部追踪。
 
 ---
 
-## 1. 追踪矩阵（28 行：FR-001~027 + FR-030）
+## 1. 追踪矩阵（40 行：FR-001~040，其中 FR-028/029/031~040 为待实施增量）
 
 | FR | 需求名 | M模块 | 代码落点 | 验收命令（可覆盖） | 状态 | 缺口 / 备注 | 责任人 |
 |---|---|---|---|---|---|---|---|
@@ -42,8 +43,22 @@
 | FR-027 | 申请者自助注册与管理员审核激活 | M01 / M08 | `backend/accounts/models.py`（registration_status）、`serializers.py`（RegisterSerializer）、`views.py`（RegisterView / RegistrationStatusView / RegistrationAdminView / RegistrationReviewView）、`backend/airshow/urls.py`（R17~R20）、`backend/airshow/permissions.py` IsAdmin；`frontend/applicant.html` + `src/views/applicant-portal.js`（注册表单 / 状态提示）、`frontend/src/views/account-review.js` + `index.html`（管理员审核卡片）、`frontend/src/api/auth.js` | `test accounts`（7/7）、`test compliance applications`、`npm test`、`verify:console`、`verify:portals`、后台 HTTP 实测 | 已覆盖 | 2026-11-29 用户确认追加：最小字段、角色固定 applicant、默认停用；仅管理员可激活/驳回，结果写站内通知；Vite 后台常驻脚本另见 README | A |
 | FR-030 | 预审结果可见与申请表单保留 | M10 | `frontend/applicant.html`（`apBtnClearForm`、结果框移入 form 并紧随预审按钮）；`src/views/applicant-portal.js`（`collectFormLoose` / `formSnapshot` / `saveFormCache` / `restoreFormCache` / `clearFormCache` / `statusLockUntil` / `renderReport` 滚动高亮）；`src/applicant.css`（`ap-result-flash`）；后端仍走既有 `POST /api/precheck/` 与 `backend/compliance/rules.py` 唯一真源 | `npm test`（FR-030 6 项）、`npm run verify:precheck-form`（8/8）、`npm run build`、`verify:live-check`、`verify:console` | 已覆盖 | 2026-12-01 用户反馈「结果看不到 / 预审清空表单」后追加：结果原位展开+高亮、状态栏锁定 8 秒、切视图/刷新保留、显式清空、宽松预审且不强制提交；不新增后端端点 | A / D |
 
-**统计**：已覆盖 28 条 / 待补 0 条 / 范围外 0 条；28 条均有明确代码落点。FR-028/029 为任务书预留号，当前不占追踪行。
+| FR-028 | 取消申请（硬删除 + 独立审计） | M03 / M07 | 暂无代码落点；规划 `backend/applications/views.py` cancel_hard、`audit.OperationLog`、`compliance.notify`、advisory lock | 暂无可执行命令；规划 `test applications` 新用例 + HTTP 实测 | **待补** | K-01~K-06、契约 §7.P02；B 未实现，不得标已覆盖 | B |
+| FR-029 | 审核员创建与停用/启用 | M01 / M08 | 暂无代码落点；规划 `backend/accounts/{views,urls}.py` reviewers 三组端点 | 暂无可执行命令；规划 `test accounts` + 管理员 HTTP 实测 | **待补** | K-07~K-09、契约 §7.P03~P05；B 未实现 | B |
+| FR-031 | 多机型动态录入 | M03 / M10 | 暂无代码落点；规划申请表单动态行 + 后端 `drone_total` 一致性校验 | 暂无可执行命令；规划 `npm test`、`verify:flow` | **待补** | K-15/K-16/K-29、契约 §6.2.5；合计不一致 400 | B / D |
+| FR-032 | 草稿态附件上传 | M07 / M10 | 暂无代码落点；规划 `Attachment.Category` choices（`pilot_license`/`uav_license`）+ 前端上传区 | 暂无可执行命令；规划 `test applications` + 浏览器实测 | **待补** | K-17~K-19、契约 §6.2.5；仅留档、不参与预审、不映射 M 编码 | B / D |
+| FR-033 | 申报辅助工具定位文案 | M10 | 暂无代码落点；规划双门户顶部声明与角色显示名 | 暂无可执行命令；规划 `verify:portals`、`verify:console` | **待补** | K-22/K-25；仅改展示文案，角色与状态机不变 | D |
+| FR-034 | 申报包 PDF 导出 | M03 / M10 | 暂无代码落点；规划 `backend/applications/services/export_service.py` + 契约 §7.P01 | 暂无可执行命令；规划后端测试 + PDF 下载实测 | **待补** | K-24；PDF + 附件目录，不打包 ZIP；依赖 reportlab | B |
+| FR-035 | 申报要素自检清单 | M05 / M10 | 暂无代码落点；规划 WARN 文案与自检区（不新增 BLOCK） | 暂无可执行命令；规划 `verify:console` | **待补** | K-27；缺项允许提交；`rules.py` 既有分支零改动 | B / C / D |
+| FR-036 | 附件与材料清单联动 | M10 | 暂无代码落点；规划材料清单可视化对照表 | 暂无可执行命令；规划浏览器实测 | **待补** | K-26；上传不改变预审结论、不得显示「材料已核验」 | D |
+| FR-037 | 常用证件信息复用 | M03 / M10 | 暂无代码落点；规划轻量证件表与申请表单回填 | 暂无可执行命令；规划 `test applications`、`npm test` | **待补** | K-28；无完整台账、无绑定校验、到期不阻断 | B / D |
+| FR-038 | 申报时限提醒 | M05 / M10 | 暂无代码落点；规划 WARN 提示文案 | 暂无可执行命令；规划 `verify:console` | **待补** | K-27；不做法定审批计时；只 WARN 不 BLOCK | B / C / D |
+| FR-039 | 申报路径提示 | M05 / M10 | 暂无代码落点；规划 WARN 提示文案 | 暂无可执行命令；规划 `verify:console` | **待补** | K-27；只 WARN 不 BLOCK | B / C / D |
+| FR-040 | 地面安全自检提示 | M05 / M10 | 暂无代码落点；规划 WARN 提示文案 | 暂无可执行命令；规划 `verify:console` | **待补** | K-27；不改 75/55/30、不改 `rules.py` 既有判定分支 | B / C / D |
+
+**统计**：全表 40 行；已覆盖 28 条 / 待补 12 条（FR-028/029/031~040）/ 范围外 0 条。已覆盖的 28 条均有明确代码落点与可执行验证命令；12 条待补均为任务书已冻结但 B/C/D 尚未实施的增量，**不得标记为已覆盖**。门禁仍按 358/358 起算，新增测试后以实测数字重设。
 > 2026-11-28 更新：原 4 条待补（FR-017/018/021/025）已由 B/C/D 分支补测核销，详见第 2 节缺口清单。
+> 2026-12-04 更新：按 `_事实基线.md` §6 K-22~K-30 追加 FR-033~040 并启用 FR-028/029 编号；契约升 V1.4，规划端点见 `api-contract.md` §7。
 
 ---
 
@@ -69,9 +84,12 @@
 | 项 | 结论 |
 |---|---|
 | 与 B 的 `T-B01` 模型核对表交叉核对 | 待 S2 对齐会执行；本版已按 `02` 号文档 3.1 节与源码落点自查 |
-| FR 编号口径 | 原始需求 FR-001~FR-026（26 条）；2026-11-29 追加 FR-027、2026-12-01 追加 FR-030 后本表共 28 条；FR-028/029 预留给取消申请与审核员管理；不是旧表 FR-01~FR-38 |
+| FR 编号口径 | 原始需求 FR-001~FR-026（26 条）；2026-11-29 追加 FR-027、2026-12-01 追加 FR-030；2026-12-04 启用 FR-028/029 并追加 FR-031~040，本表共 40 行；不是旧表 FR-01~FR-38 |
 | 状态口径 | 只用「已覆盖 / 待补 / 范围外」；待补项必须有缺口说明 |
 | 不改动范围 | 不改 `02` 号需求规格说明书、不改 `output/软件工程全套文档/` 下任何文件 |
 | FR-026 申请者交互（2026-11-29） | 已把申请者门户选区绘制/粘贴、400ms 防抖实时预检、红/黄/绿展示映射写入本表与 `api-contract.md` §6.2.1；实测 `verify:live-check` 6/6、`verify:console` 18/18；判定真源仍是 `rules.py`，前端不复制规则 |
 | FR-027 注册与审核（2026-11-29） | 用户明确追加：仅申请者自助注册、最小字段、管理员审核激活；契约升 V1.1（20 条注册 / 35 行映射）；实测 `test accounts` 7/7；Vite 后台常驻脚本见 README |
 | FR-030 预审与表单修复（2026-12-01） | 用户四项选择：结果按钮下方原位展开；切视图/刷新保留表单；宽松预审不强制提交；修订现有 4 份任务书追加分工。实测 `npm test` 61/61、`verify:precheck-form` 8/8；判定真源与端点表均不变 |
+| FR-031/032（2026-12-02） | K-15~K-21 冻结：多机型动态行（默认 1 / 上限 10）、`drone_total` 手填且前后端校验一致、草稿附件选填仅留档且不映射 M 编码。契约升 V1.3（§6.2.5）；B/D 未实现，本表标待补 | 
+| FR-033~040（2026-12-04） | K-22~K-30 冻结：定位为主办方申报辅助工具，P0~P2 九项；契约升 V1.4（§6.2.6 与 §7.P01）。旧官方模拟分析已归档；WARN 边界与 `rules.py` 既有分支零改动会签待 C 回填；B/C/D 未实现，本表标待补 |
+| 门禁数字口径 | 12/04 增量尚未实施，门禁仍按 358/358 起算；14 条实测数字在 §5 完成记录回填，不提前写成含新增测试的结果 |
