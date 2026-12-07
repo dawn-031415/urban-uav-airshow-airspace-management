@@ -18,7 +18,7 @@ export class ApiError extends Error {
 export function formatError(status, data) {
   const detail = data && typeof data === 'object' ? data.detail : null;
   if (status === 401) return '登录已过期或凭据无效，请重新登录';
-  if (status === 403) return '无权限：写入端点仅审核人员 / 管理员可用';
+  if (status === 403) return '无权限：写入端点仅内部预审员 / 系统管理员可用';
   if (status === 404) return '资源不存在或已被删除';
   if (detail) return typeof detail === 'string' ? detail : JSON.stringify(detail);
   if (data && typeof data === 'object') {

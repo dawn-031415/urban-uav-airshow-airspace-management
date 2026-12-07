@@ -7,6 +7,16 @@
   <meta name="description" content="城市无人机飞行表演空域管理系统 · 申请者服务门户（我的申请 / 新建申请 / 合规预检）">
   <title>申请者服务门户 · 城市无人机飞行表演空域管理系统</title>
   <style>
+    .tool-disclaimer {
+      position: relative; z-index: 50; display: flex; align-items: center;
+      justify-content: center; gap: 10px; flex-wrap: wrap;
+      min-height: 34px; padding: 6px 18px; box-sizing: border-box;
+      background: #FFF8E9; color: #5A3B0A; border-bottom: 1px solid #F0DFB9;
+      font: 12px/1.5 "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+      text-align: center;
+    }
+    .tool-disclaimer b { color: #8A5A00; letter-spacing: .03em; }
+    .tool-disclaimer span { color: #5A3B0A; }
     #apBootGuide[hidden] { display: none !important; }
     #apBootGuide {
       position: fixed; inset: 0; z-index: 2147483000; display: grid; place-items: center;
@@ -24,6 +34,12 @@
 </head>
 <body>
 
+<!-- ============ 申报辅助工具定位声明（双门户均展示，不产生行政许可） ============ -->
+<div class="tool-disclaimer" data-role="assistant-tool-note" role="note">
+  <b>申报辅助工具声明</b>
+  <span>本系统为主办方申报辅助工具，不产生行政许可；正式申请与大型活动安全许可须通过 UOM、公安等官方渠道办理。</span>
+</div>
+
 <!-- ============ 申请者登录（与内部工作台完全不同的视觉与账号） ============ -->
 <section id="apLoginView" class="ap-login">
   <div class="ap-login-card">
@@ -37,7 +53,7 @@
     <div class="ap-login-head">
       <span class="ap-eyebrow">飞行申请一站式办理</span>
       <h1>提交一场表演，<br><em>进度随时可查</em></h1>
-      <p>填写申请 → 合规预检 → 提交受理 → 查看批复意见，全程留痕。</p>
+      <p>填写申请 → 合规预检 → 提交申报 → 查看预审意见，全程留痕。</p>
     </div>
     <form id="apLoginForm" class="ap-form" autocomplete="on">
       <label for="apLoginUsername">账号</label>
@@ -53,7 +69,7 @@
     <button type="button" id="apBtnShowRegister" class="ap-switch-btn">还没有账号？注册申请者账号 →</button>
 
     <form id="apRegisterForm" class="ap-form" autocomplete="on" hidden>
-      <div class="ap-register-title">申请者注册 · 提交后由管理员审核激活</div>
+      <div class="ap-register-title">申请者注册 · 提交后由系统管理员预审激活</div>
       <label for="apRegUsername">登录账号 *</label>
       <input type="text" id="apRegUsername" autocomplete="username" placeholder="请输入账号" required>
       <label for="apRegPassword">密码 *（至少 8 位）</label>
@@ -85,8 +101,8 @@
         </button>
       </div>
     </div>
-    <a class="ap-switch" href="./index.html">内部人员？前往审批工作台 →</a>
-    <p class="ap-footnote">注册仅面向申请者，审核人员 / 管理员由系统管理员创建；合规预检为纯读校验，演示坐标均为虚构值。</p>
+    <a class="ap-switch" href="./index.html">内部人员？前往预审工作台 →</a>
+    <p class="ap-footnote">注册仅面向申请者，内部预审员 / 系统管理员由系统管理员创建；合规预检为纯读校验，演示坐标均为虚构值。</p>
   </div>
 </section>
 
@@ -117,7 +133,7 @@
       <div>
         <span class="ap-kicker">MY APPLICATIONS</span>
         <h2>你好，<span id="apWelcomeName">申请者</span></h2>
-        <p>在这里查看申请进度、批复意见，并对退回 / 驳回的申请修改后重新提交。</p>
+        <p>在这里查看申请进度、预审意见，并对退回 / 退回的申请修改后重新提交。</p>
       </div>
       <button type="button" class="ap-primary ap-start" data-view="new">＋ 新建申请</button>
     </div>
@@ -130,9 +146,9 @@
         <select id="apStatusFilter" aria-label="按状态筛选">
           <option value="">全部状态</option>
           <option value="draft">草稿</option>
-          <option value="submitted">待审核</option>
-          <option value="approved">已批复</option>
-          <option value="rejected">已驳回</option>
+          <option value="submitted">待预审</option>
+          <option value="approved">预审通过</option>
+          <option value="rejected">退回补正</option>
           <option value="returned">退回补充</option>
           <option value="cancelled">已取消</option>
         </select>
@@ -143,7 +159,7 @@
 
     <section id="apDetail" class="ap-detail" hidden>
       <div class="ap-detail-head">
-        <div><span class="ap-kicker">APPLICATION DETAIL</span><h3>申请详情与审批记录</h3></div>
+        <div><span class="ap-kicker">APPLICATION DETAIL</span><h3>申请详情与预审记录</h3></div>
         <button type="button" id="apBtnCloseDetail" class="ap-ghost">关闭</button>
       </div>
       <div id="apDetailBody"></div>
@@ -230,7 +246,7 @@
       <div class="ap-actions">
         <button type="button" id="apBtnPrecheckForm" class="ap-secondary">先做合规预检</button>
         <button type="button" id="apBtnSaveDraft" class="ap-secondary">保存草稿</button>
-        <button type="button" id="apBtnSubmitApp" class="ap-primary">保存并提交受理</button>
+        <button type="button" id="apBtnSubmitApp" class="ap-primary">保存并提交申报</button>
         <button type="button" id="apBtnClearForm" class="ap-ghost">清空表单</button>
       </div>
       <!-- 预审结果紧贴操作按钮：点击后自动滚动定位，避免长表单把报告挤出首屏。 -->

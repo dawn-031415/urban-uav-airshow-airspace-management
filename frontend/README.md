@@ -4,17 +4,17 @@
 
 | 入口 | 地址 | 面向角色 | 视图 |
 |---|---|---|---|
-| 内部工作台 | `/`（`index.html`） | 审核人员 / 管理员 | 运行概览、区域登记、审批中心、指挥中心 |
+| 内部工作台 | `/`（`index.html`） | 内部预审员 / 系统管理员 | 运行概览、区域登记、预审中心、指挥中心 |
 | 申请者服务门户 | `/applicant.html` | 个人 / 单位申请者 | 我的申请、新建申请、合规预检 |
 
 登录时按 `/api/auth/me/` 的 `is_reviewer` / `is_admin` 自动分流：申请者进入内部工作台会被
-送回服务门户，内部人员进入服务门户会被送回工作台。申请者门户**不含**审批队列、批复按钮、
-规则配置与指挥大屏；审批中心保留批复通过 / 附条件批复 / 退回补充 / 驳回四种决定。
+送回服务门户，内部人员进入服务门户会被送回工作台。申请者门户**不含**预审队列、预审按钮、
+规则配置与指挥大屏；预审中心保留预审通过 / 附条件预审 / 退回补充 / 退回四种决定。
 
 把原先的单文件原型 `legacy/airspace-register.html` 迁入 Vite 工程，并真正对接后端：
 **JWT 登录 → 读取服务端图层 → 绘制 / 编辑 → 提交 `/api/zones/` 或 `/api/no-fly-zones/` → 回读刷新 → 删除**。
-内部工作台顶栏共四个视图：运行概览（登录后默认）、区域登记、审批中心、指挥中心。
-审批流程覆盖 **草稿 → 合规预检 → 提交受理 → 批复通过 / 附条件批复 / 退回补充 / 驳回 → 结果归档**。
+内部工作台顶栏共四个视图：运行概览（登录后默认）、区域登记、预审中心、指挥中心。
+预审流程覆盖 **草稿 → 合规预检 → 提交申报 → 预审通过 / 附条件预审 / 退回补充 / 退回 → 结果归档**。
 
 技术栈：Vite 7 + 原生 ES Modules（无前端框架依赖），Node 22 内置 `node:test` 做单测，
 `jsdom` 仅用于 UI 层自动化验证。
@@ -47,15 +47,15 @@ npm run dev                 # 内部工作台 http://127.0.0.1:5173/
 | `npm start` | 同上，启动后自动打开浏览器 |
 | `npm run build` | 产出 `dist/` |
 | `npm run preview` | 预览构建产物（4173） |
-| `npm test` | 61 项纯函数 / 源码级单测（坐标 / 几何 / 载荷 / HTTP 客户端 / 申请单 / 双门户路由 / 四类错误提示 / 注册与审核端点 / FR-030 预审与表单保留） |
+| `npm test` | 61 项纯函数 / 源码级单测（坐标 / 几何 / 载荷 / HTTP 客户端 / 申请单 / 双门户路由 / 四类错误提示 / 注册与预审端点 / FR-030 预审与表单保留） |
 | `npm run verify:closure` | 32 项真实 HTTP 闭环（需后端运行） |
 | `npm run verify:ui` | 18 项 jsdom UI 交互闭环（需后端运行） |
 | `npm run verify:flow` | 20 项申请主流程 UI 闭环（内存后端，不写库） |
 | `npm run verify:boot` | 8 项启动方式浏览器回归（file:// 兜底、自动跳转、登录后启动，不写库） |
 | `npm run verify:console` | 20 项四视图 + 双门户浏览器回归（需后端；概览 / 预审 / 大屏 / 角色守卫 / 申请者门户），并实拍预览图到 `output/界面预览/` |
-| `npm run verify:portals` | 10 项双门户结构与管理员权限验收（jsdom + 真实后端只读探测） |
-| `npm run verify:approval` | 6 项管理员批复端到端验收（真实浏览器点击「批复通过」，需后端，会留 1 份已批复演示申请） |
-| `npm run capture:flow` | Edge headless 实拍内部审批流程预览（需 dev server + 后端） |
+| `npm run verify:portals` | 10 项双门户结构与系统管理员权限验收（jsdom + 真实后端只读探测） |
+| `npm run verify:approval` | 6 项系统管理员预审通过端到端验收（真实浏览器点击「预审通过」，需后端，会留 1 份预审通过演示申请） |
+| `npm run capture:flow` | Edge headless 实拍内部预审流程预览（需 dev server + 后端） |
 | `npm run verify:precheck-form` | 8 项浏览器实测：预审结果原位展开、状态栏不被覆盖、切视图/刷新保留表单、显式清空、宽松预审（补充回归，不计入 14 条门禁） |
 
 `verify:closure` / `verify:ui` 只删除自己本次创建的记录，可重复运行；
@@ -112,7 +112,7 @@ frontend/
 │   ├── main.js                    # 入口：组装客户端、四视图导航（PANEL_IDS）、会话恢复
 │   ├── config.js                  # VITE_ 环境读取与地图模式判定
 │   ├── styles.css                 # 通用样式与区域登记工作台
-│   ├── flow.css                   # 申请审核主流程视图样式
+│   ├── flow.css                   # 申请预审主流程视图样式
 │   ├── console.css                # 运行概览 / 预审报告 / 指挥大屏样式
 │   ├── ui.js                      # toast / 状态栏 / 下载 / busy
 │   ├── api/
@@ -132,18 +132,18 @@ frontend/
 │   └── views/
 │       ├── login.js               # JWT 登录
 │       ├── workbench.js           # 区域登记闭环主逻辑
-│       ├── flow.js                # 申请审核主流程视图（含四种审核决定）
+│       ├── flow.js                # 申请预审主流程视图（含四种预审决定）
 │       ├── console.js             # 运行概览 + 独立合规预审报告
 │       └── command.js             # 指挥中心大屏（自绘经纬度网格，非地图产品）
-├── tests/                         # 61 项 node:test 单测（含 T-D04 边界、T-D07 提示、注册审核与 FR-030 断言）
+├── tests/                         # 61 项 node:test 单测（含 T-D04 边界、T-D07 提示、注册预审与 FR-030 断言）
 ├── scripts/
 │   ├── verify-closure.mjs         # 真实 HTTP 闭环
 │   ├── verify-ui.mjs              # jsdom UI 交互闭环
 │   ├── verify-flow.mjs            # 主流程 UI 闭环（内存后端）
 │   ├── verify-boot.mjs            # 启动方式浏览器回归
 │   ├── verify-console.mjs         # 四视图真实浏览器回归 + 实拍预览
-│   ├── verify-portals.mjs         # 双门户结构与管理员权限验收
-│   ├── verify-approval.mjs        # 管理员批复端到端验收（会留 1 份申请）
+│   ├── verify-portals.mjs         # 双门户结构与系统管理员权限验收
+│   ├── verify-approval.mjs        # 系统管理员预审通过端到端验收（会留 1 份申请）
 │   └── capture-flow.mjs           # Edge headless 界面预览（会留 1 份申请）
 └── legacy/airspace-register.html  # 归档的单文件原型（仅作参考，不再维护）
 ```
@@ -157,7 +157,7 @@ frontend/
 4. 点击提交：`POST` 新建或 `PUT` 更新，成功后移除本地草稿并**重新拉取服务端图层**，
    避免出现「服务端一份 + 草稿一份」的重复图层。
 5. 删除草稿只改本地；删除已落库区域走 `DELETE` 并二次确认。
-6. 401 自动用 refresh 换 access 并重试原请求；403 提示「仅审核人员 / 管理员可写入」。
+6. 401 自动用 refresh 换 access 并重试原请求；403 提示「仅内部预审员 / 系统管理员可写入」。
 
 申请者账号可登录、可查看图层，但写入按钮禁用；服务端仍会返回 403 兜底。
 
@@ -175,27 +175,27 @@ frontend/
 工程化后统一映射为 `remark`，并补上了 `legal_basis` 与生效时间输入。禁飞区时间用
 `datetime-local` 录入，提交时转带时区的 ISO8601，回读时再转回本地时间。
 
-## 申请审核主流程视图
+## 申请预审主流程视图
 
-`src/views/flow.js` 与 `src/api/applications.js` 组成申请审核视图，通过顶栏
-「申请审核流程」进入。四个视图共用 `#workbenchView` 的顶栏与状态栏，区域登记 DOM 契约保持不变
+`src/views/flow.js` 与 `src/api/applications.js` 组成申请预审视图，通过顶栏
+「申请预审流程」进入。四个视图共用 `#workbenchView` 的顶栏与状态栏，区域登记 DOM 契约保持不变
 （`verify-ui.mjs` 依赖的 ID / 类名 / `[data-only]` 隐藏规则均未改动）。
 
 | 板块 | 实现 |
 |---|---|
 | 步骤条 | `FLOW_STEPS` 5 步，按 `STATUS_META[status].step` 高亮；预检完成后草稿推进到第 2 步 |
-| 申请单列表 | `/api/applications/` 分页跟随 + 状态筛选；审核员额外展示 `review-queue` |
+| 申请单列表 | `/api/applications/` 分页跟随 + 状态筛选；内部预审员额外展示 `review-queue` |
 | 表单 | 基本信息 / 飞行区域 / 机型与附件 / 流程记录四个页签，状态非草稿时整体只读 |
 | 动作条 | `availableActions(app, user)` 推导保存、预检、提交、取消、退回修改、删除 |
 | 合规预检 | `normalizePrecheck()` 同时兼容参考 `CMP-*` 结构与旧 `C-01~C-08` 结构；`conflictFromError()` 解包 409 `detail`；风险报告增加 AGL 对照与时间槽容量 |
-| 审核决定 | 意见必填 → `approve` / `approveWithConditions` / `returnForSupplement` / `reject`；审核记录、冲突快照、操作日志在「流程记录」页留痕 |
+| 预审决定 | 意见必填 → `approve` / `approveWithConditions` / `returnForSupplement` / `reject`；预审记录、冲突快照、操作日志在「流程记录」页留痕 |
 
 `src/map/area-picker.js` 是独立的轻量选区画板：叠加可申请空域 / 禁飞区参考轮廓，
 支持画板绘制、套用空域边界（内缩 40%）与文本坐标导入三种录入方式，输出统一的
 WGS84 未闭合顶点环，再由 `toApplicationPayload()` 闭合为 `MultiPolygon`。
 
 `scripts/verify-flow.mjs` 用内存 mock 复刻 DRF 响应（含 409 阻断明细），在 jsdom 中
-跑完「申请者提交 → 审核员驳回 → 退回修改 → 重新提交 → 批复通过」四个会话，
+跑完「申请者提交 → 内部预审员退回 → 退回修改 → 重新提交 → 预审通过」四个会话，
 **不写真实数据库**。`scripts/capture-flow.mjs` 用 Edge headless + CDP 实拍
 1600 / 900 界面预览到 `output/界面预览/`，登录走页面上的演示账号 chip，脚本内不含凭据。
 
@@ -223,8 +223,8 @@ WGS84 未闭合顶点环，再由 `toApplicationPayload()` 闭合为 `MultiPolyg
 | 模块 | 职责 |
 |---|---|
 | `src/api/compliance.js` | `createComplianceService()` 封装 `/rules/`、`/precheck/`、`/dashboard/`、`/analytics/`、`/command-center/`、`/notifications/`、`/materials/`、`/settings/`；`normalizeComplianceResult()` 兼容参考 camelCase 结构与旧 snake_case 结构 |
-| `src/views/console.js` | 8 张 KPI、7 日趋势、风险分布、通知、起飞计划、M01~M09 材料库与上传、运行时规则配置、空域利用率、CMP 规则目录；`renderPrecheckReport()` 渲染评分环、AGL 高度对照、审批路径、`CMP-*` 判定与材料清单 |
-| `src/views/command.js` | 自绘 SVG 经纬度网格 + 风险色标记、KPI、飞行列表、趋势、风险环、待审任务、空域利用率与搜索 |
+| `src/views/console.js` | 8 张 KPI、7 日趋势、风险分布、通知、起飞计划、M01~M09 材料库与上传、运行时规则配置、空域利用率、CMP 规则目录；`renderPrecheckReport()` 渲染评分环、AGL 高度对照、申报路径、`CMP-*` 判定与材料清单 |
+| `src/views/command.js` | 自绘 SVG 经纬度网格 + 风险色标记、KPI、飞行列表、趋势、风险环、待预审任务、空域利用率与搜索 |
 | `src/console.css` | 概览 / 报告 / 大屏样式，沿用 `--primary` / `--panel` 等既有设计令牌，含响应式断点 |
 
 **视图互斥约定**：`main.js` 用 `PANEL_IDS` 显式把视图名映射到面板 id ——
@@ -234,25 +234,25 @@ WGS84 未闭合顶点环，再由 `toApplicationPayload()` 闭合为 `MultiPolyg
 
 **合规约定**：指挥中心中央画布仅绘制经纬度网格与业务标记点，不含底图瓦片、国界、
 行政区划或地名，不是地图产品；界面与 `aria-label` 均已标注。材料上传由后端记录
-SHA-256，运行时规则配置仅审核人员 / 管理员可写，申请者看到的输入框为只读。
+SHA-256，运行时规则配置仅内部预审员 / 系统管理员可写，申请者看到的输入框为只读。
 
 `verify-console.mjs` 用 Edge headless + CDP 连真实 Vite / Django，覆盖：登录默认进入
 运行概览、KPI 来自真实后端、CMP 规则目录与 M01~M09 材料库、配置只读、独立预审报告
-（评分环 / AGL / CMP 判定 / 审批路径）、指挥中心网格与声明、无横向溢出、四视图互斥、
+（评分环 / AGL / CMP 判定 / 申报路径）、指挥中心网格与声明、无横向溢出、四视图互斥、
 区域登记地图恢复、无未捕获 JS 异常。除登录与纯读预审外不写库。
 
 ## 验收结果（2026-12-01 FR-030 增量更新）
 
 | 项目 | 结果 |
 |---|---|
-| `npm test` | 61 / 61（33 基线 → 37 → 47 T-D04 → 51 T-D07 → 55 注册审核 → 61 FR-030） |
+| `npm test` | 61 / 61（33 基线 → 37 → 47 T-D04 → 51 T-D07 → 55 注册预审 → 61 FR-030） |
 | `npm run verify:closure` | 32 / 32（登录、读取、新增、修改、权限 403、刷新、删除、无残留） |
 | `npm run verify:ui` | 18 / 18（jsdom 模拟绘制 → 填表 → 提交 → 真实落库 → 回读渲染 → 登出；自建自清） |
-| `npm run verify:flow` | 20 / 20（申请主流程全链路，含 409 阻断与审核意见校验） |
+| `npm run verify:flow` | 20 / 20（申请主流程全链路，含 409 阻断与预审意见校验） |
 | `npm run verify:boot` | 8 / 8（真实浏览器：file:// 兜底、自动跳转、登录后启动、四导航登录闭环） |
 | `npm run verify:console` | 20 / 20（四视图真实浏览器：概览 / 预审 / 大屏 / 视图互斥 / 地图恢复 / 双门户；`CONSOLE_SHOTS=0` 可关截图） |
-| `npm run verify:portals` | 10 / 10（双门户结构与管理员权限） |
-| `npm run verify:approval` | 6 / 6（管理员批复端到端，会留 1 份演示申请） |
+| `npm run verify:portals` | 10 / 10（双门户结构与系统管理员权限） |
+| `npm run verify:approval` | 6 / 6（系统管理员预审端到端，会留 1 份演示申请） |
 | `npm run verify:precheck-form` | 8 / 8（FR-030 预审结果与表单保留，补充回归） |
 | `npm run build` | T-D01 基线：成功、双入口产出、31 模块；T-D09 待 G4 后统一重跑 |
 | Vite dev + 代理 | 首页 200、`main.js` 200、`flow.css` / `console.css` 200、未认证 401、登录后各 API 200 |
@@ -281,7 +281,7 @@ SHA-256，运行时规则配置仅审核人员 / 管理员可写，申请者看�
 | 网络错误 | `无法连接后端（/api）：…。请检查后端服务是否已启动，或代理配置是否正确` | `src/api/http.js` 抛 `ApiError(status=0)`，登录页另有「请检查账号密码与后端服务」兜底 |
 | 401 刷新失败 | `登录状态已失效：…，请重新登录` | `src/main.js` / `src/applicant-main.js` 启动恢复；刷新只尝试一次且失败不覆盖原 token |
 | 409 判定明细 | `提交被阻断：请查看右侧判定依据` / `请按冲突明细修改后重试` | `conflictFromError()` 解封 `level / blocked / items[] / rule_version`，内部工作台与申请者门户均渲染冲突卡 |
-| 空数据 | `服务端暂无区域`、`暂无趋势数据`、`暂无近期飞行`、`暂无申请单`、`暂无符合条件的申请` | 区域登记、运行概览、指挥中心、审批中心、申请者门户各自的空状态节点 |
+| 空数据 | `服务端暂无区域`、`暂无趋势数据`、`暂无近期飞行`、`暂无申请单`、`暂无符合条件的申请` | 区域登记、运行概览、指挥中心、预审中心、申请者门户各自的空状态节点 |
 
 回归命令：`npm test && npm run verify:flow && npm run verify:ui`（前两条不写库，`verify:ui` 自建自清）。
 

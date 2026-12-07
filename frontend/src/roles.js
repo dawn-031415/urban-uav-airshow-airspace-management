@@ -17,7 +17,7 @@ export const PORTAL_URL = Object.freeze({
   [PORTAL.APPLICANT]: './applicant.html',
 });
 
-/** 是否内部人员（审核人员 / 管理员 / Django 平台管理员）。 */
+/** 是否内部人员（内部预审员 / 系统管理员 / Django 平台系统管理员）。 */
 export function isInternalUser(me) {
   if (!me || typeof me !== 'object') return false;
   return Boolean(

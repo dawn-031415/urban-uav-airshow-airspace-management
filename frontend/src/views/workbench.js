@@ -246,7 +246,7 @@ export function mountWorkbench({ auth, areaService, config, mapMode, onLogout })
   async function submitOne() {
     const a = active();
     if (!a) return toast('请先选中一个区域');
-    if (!canWrite()) return toast('当前账号无写入权限，请用审核人员 / 管理员账号登录');
+    if (!canWrite()) return toast('当前账号无写入权限，请用内部预审员 / 系统管理员账号登录');
     const btn = $('btnSubmitOne');
     setBusy(btn, true, '提交中…');
     setStatus('正在提交到后端…');
@@ -498,7 +498,7 @@ export function mountWorkbench({ auth, areaService, config, mapMode, onLogout })
     adapter.fitView();
     refreshUI();
     if (!canWrite()) {
-      setStatus('当前账号为只读角色：可查看图层，写入需审核人员 / 管理员账号', 'error');
+      setStatus('当前账号为只读角色：可查看图层，写入需内部预审员 / 系统管理员账号', 'error');
     }
   }
 

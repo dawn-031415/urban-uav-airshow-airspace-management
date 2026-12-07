@@ -1,11 +1,11 @@
 /**
- * 管理员批复通过的端到端验收（真实后端 + 真实浏览器）。
+ * 系统管理员预审通过的端到端验收（真实后端 + 真实浏览器）。
  *
  * 1. 以申请者身份通过 API 创建并提交一份测试申请；
- * 2. 浏览器登录 admin01，进入审批中心，选中该申请并点击「批复通过」；
- * 3. 回读服务端确认状态为 approved 且审核记录归属管理员。
+ * 2. 浏览器登录 admin01，进入预审中心，选中该申请并点击「预审通过」；
+ * 3. 回读服务端确认状态为 approved 且预审记录归属系统管理员。
  *
- * 会在开发库留下 1 份已批复的演示申请（与 verify_reference 行为一致）。
+ * 会在开发库留下 1 份预审通过的演示申请（与 verify_reference 行为一致）。
  * 用法：npm run verify:approval
  */
 import { spawn } from 'node:child_process';
@@ -55,7 +55,7 @@ const applicantToken = applicantLogin.data.access;
 
 const start = new Date(Date.now() + 3 * 24 * 3600 * 1000);
 const end = new Date(start.getTime() + 2 * 3600 * 1000);
-const title = `管理员批复验收 ${new Date().toISOString().slice(11, 19)}`;
+const title = `系统管理员预审验收 ${new Date().toISOString().slice(11, 19)}`;
 const ring = [
   [120.146, 30.246], [120.154, 30.246], [120.154, 30.254], [120.146, 30.254],
   [120.146, 30.246],
@@ -63,7 +63,7 @@ const ring = [
 const created = await api('/applications/', {
   token: applicantToken, method: 'POST',
   body: {
-    title, purpose: 'performance', description: '管理员批复端到端验收',
+    title, purpose: 'performance', description: '系统管理员预审通过端到端验收',
     flight_area: { type: 'MultiPolygon', coordinates: [[ring]] },
     start_time: start.toISOString(), end_time: end.toISOString(),
     max_altitude_m: 100, drone_total: 8, expected_audience: 100, is_night: false,
@@ -76,7 +76,7 @@ const submitted = await api(`/applications/${appId}/submit/`, {
   token: applicantToken, method: 'POST', body: {},
 });
 assert.equal(submitted.status, 200, JSON.stringify(submitted.data));
-check('申请者已创建并提交待审批申请', () => {
+check('申请者已创建并提交待预审申请', () => {
   assert.equal(submitted.data.status, 'submitted');
 });
 
@@ -145,33 +145,33 @@ try {
   await cmd('Page.navigate', { url: DEV_URL });
   await until('document.readyState === "complete" && window.__APP_BOOTED__ === true', '工作台启动');
 
-  assert.ok(await click('.demo-chip[data-user="admin01"]'), '管理员演示账号可点击');
+  assert.ok(await click('.demo-chip[data-user="admin01"]'), '系统管理员演示账号可点击');
   assert.ok(await click('#btnLogin'), '登录按钮可点击');
-  await until('!document.getElementById("workbenchView").hidden', '管理员登录成功', 20000);
+  await until('!document.getElementById("workbenchView").hidden', '系统管理员登录成功', 20000);
   const me = await api('/auth/me/', {
     token: (await ev('JSON.parse(localStorage.getItem("airspace.auth")).access')),
   });
-  check('浏览器会话中的管理员被后端识别为内部人员', () => {
+  check('浏览器会话中的系统管理员被后端识别为内部人员', () => {
     assert.equal(me.data.is_reviewer, true);
     assert.equal(me.data.is_admin, true);
   });
 
-  assert.ok(await click('#navFlow'), '审批中心导航可点击');
+  assert.ok(await click('#navFlow'), '预审中心导航可点击');
   await until('document.getElementById("navFlow").classList.contains("active") '
-    + '&& !document.getElementById("flowPanel").hidden', '审批中心面板显示');
+    + '&& !document.getElementById("flowPanel").hidden', '预审中心面板显示');
   const queueSelector = `#queueList .queue-item[data-id="${appId}"]`;
-  await until(`!!document.querySelector(${JSON.stringify(queueSelector)})`, '待审队列出现测试申请', 20000);
-  check('管理员审批中心可见待审批申请', () => true);
+  await until(`!!document.querySelector(${JSON.stringify(queueSelector)})`, '待预审队列出现测试申请', 20000);
+  check('系统管理员预审中心可见待预审申请', () => true);
 
   assert.ok(await click(queueSelector), '可打开测试申请');
-  await until('document.getElementById("appStatusPill").textContent === "待审核" '
-    + '&& !document.getElementById("btnApprove").disabled', '审核决定区可用');
+  await until('document.getElementById("appStatusPill").textContent === "待预审" '
+    + '&& !document.getElementById("btnApprove").disabled', '预审决定区可用');
   await ev(`(() => { const o = document.getElementById('reviewOpinion');
-    o.value = '管理员验收：材料齐全，同意按计划实施。'; return true; })()`);
-  assert.ok(await click('#btnApprove'), '批复通过按钮可点击');
-  await until('document.getElementById("appStatusPill").textContent === "已批复"',
-    '状态更新为已批复', 20000);
-  check('点击「批复通过」后界面状态变为已批复', () => true);
+    o.value = '系统管理员验收：材料齐全，同意按计划实施。'; return true; })()`);
+  assert.ok(await click('#btnApprove'), '预审通过按钮可点击');
+  await until('document.getElementById("appStatusPill").textContent === "预审通过"',
+    '状态更新为预审通过', 20000);
+  check('点击「预审通过」后界面状态变为预审通过', () => true);
 
   const adminLogin = await api('/auth/token/', {
     method: 'POST',
@@ -180,15 +180,15 @@ try {
   });
   const detail = await api(`/applications/${appId}/`,
     { token: adminLogin.data.access });
-  check('服务端确认状态为 approved 且审核记录归属管理员', () => {
+  check('服务端确认状态为 approved 且预审记录归属系统管理员', () => {
     assert.equal(detail.status, 200);
     assert.equal(detail.data.status, 'approved');
     const review = (detail.data.reviews || []).find(r => r.action === 'approve');
-    assert.ok(review, '缺少批复审核记录');
+    assert.ok(review, '缺少预审预审记录');
     assert.equal(review.reviewer_name || '', '赵六');
-    assert.match(review.opinion || '', /管理员验收/);
+    assert.match(review.opinion || '', /系统管理员验收/);
   });
-  check('批复过程无未捕获 JS 异常', () => {
+  check('预审过程无未捕获 JS 异常', () => {
     assert.deepEqual(pageErrors, []);
   });
   ws.close();

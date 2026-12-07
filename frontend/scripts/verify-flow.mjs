@@ -3,10 +3,10 @@
  *
  * 不连真实数据库，用内存 mock 复刻 DRF 的响应结构（含 409 阻断明细），
  * 在真实 DOM 上跑完整链路：
- *   申请者：草稿 -> 合规预检（C-01~C-08 + CMP-*） -> 提交受理 -> 阻断级冲突被拒
- *   审核员：队列 -> 审核意见校验 -> 驳回 -> 留痕
+ *   申请者：草稿 -> 合规预检（C-01~C-08 + CMP-*） -> 提交申报 -> 阻断级冲突被拒
+ *   内部预审员：队列 -> 预审意见校验 -> 退回 -> 留痕
  *   申请者：退回修改 -> 编辑 -> 重新提交
- *   审核员：批复通过 -> 归档
+ *   内部预审员：预审通过 -> 归档
  *
  * 用法：npm run verify:flow
  */
@@ -29,7 +29,7 @@ const ME = {
   applicant: { id: 1, username: 'applicant01', real_name: '张三', role: 'applicant',
     role_display: '申请者', is_reviewer: false, is_admin: false },
   reviewer: { id: 2, username: 'reviewer01', real_name: '王五', role: 'reviewer',
-    role_display: '审核人员', is_reviewer: true, is_admin: false },
+    role_display: '内部预审员', is_reviewer: true, is_admin: false },
 };
 
 const ZONE_RING = [
@@ -164,11 +164,11 @@ function createMockBackend() {
       }
       if (action === 'approve' || action === 'reject') {
         if (app.status !== 'submitted') return reply(409, { detail: '当前状态不允许该操作' });
-        if (!String(body.opinion || '').trim()) return reply(400, { opinion: '审核意见必填' });
+        if (!String(body.opinion || '').trim()) return reply(400, { opinion: '预审意见必填' });
         app.status = action === 'approve' ? 'approved' : 'rejected';
         app.decided_at = iso();
         app.reviews.push({
-          id: app.reviews.length + 1, action, action_display: action === 'approve' ? '批复' : '驳回',
+          id: app.reviews.length + 1, action, action_display: action === 'approve' ? '预审' : '退回',
           opinion: body.opinion, reviewer_name: state.actor.real_name,
           status_before: 'submitted', status_after: app.status, decided_at: app.decided_at,
         });
@@ -270,7 +270,7 @@ try {
       assert.equal($('flowSteps').querySelectorAll('.flow-step').length, 5);
       assert.match($('flowSteps').querySelector('.flow-step.current').textContent, /填写草稿/);
     });
-    check('角色徽标显示申请端、审核决定区禁用', () => {
+    check('角色徽标显示申请端、预审决定区禁用', () => {
       assert.match($('flowRole').textContent, /申请端/);
       assert.equal($('btnApprove').disabled, true);
     });
@@ -304,16 +304,16 @@ try {
     });
 
     clickAct($, 'submit');
-    await waitFor(() => backend.state.apps.get(firstId).status === 'submitted', '提交受理');
-    check('提交后状态为待审核、生成受理编号与冲突快照', () => {
+    await waitFor(() => backend.state.apps.get(firstId).status === 'submitted', '提交申报');
+    check('提交后状态为待预审、生成申报编号与冲突快照', () => {
       const app = backend.state.apps.get(firstId);
-      assert.equal($('appStatusPill').textContent, '待审核');
+      assert.equal($('appStatusPill').textContent, '待预审');
       assert.match(app.application_no, /^FA\d{12}$/);
       assert.equal(app.conflict_snapshot.level, 'none');
       assert.match($('statusBar').textContent, /成功/);
       assert.ok(!$('statusBar').textContent.includes('失败'));
     });
-    check('待审核时表单只读、可取消、不可再编辑', () => {
+    check('待预审时表单只读、可取消、不可再编辑', () => {
       assert.equal($('appTitle').disabled, true);
       assert.equal($('btnApprove').disabled, true);
       const acts = [...$('actionBtns').querySelectorAll('button')].map(b => b.dataset.act);
@@ -344,19 +344,19 @@ try {
     });
   }
 
-  /* ---------- 阶段 B：审核员驳回 ---------- */
-  console.log('\n阶段 B · 审核员：队列 → 意见校验 → 驳回 → 留痕');
+  /* ---------- 阶段 B：内部预审员退回 ---------- */
+  console.log('\n阶段 B · 内部预审员：队列 → 意见校验 → 退回 → 留痕');
   {
     const { $ } = await openSession('reviewer', backend);
-    check('审核端显示待审核队列且只含已提交申请', () => {
+    check('预审端显示待预审队列且只含已提交申请', () => {
       assert.equal($('queueCard').hidden, false);
       assert.equal($('queueList').querySelectorAll('.queue-item').length, 1);
-      assert.match($('flowRole').textContent, /审核端/);
+      assert.match($('flowRole').textContent, /预审端/);
     });
     const queueItem = $('queueList').querySelector('.queue-item');
     queueItem.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
-    await waitFor(() => $('appStatusPill').textContent === '待审核', '打开待审核详情');
-    check('审核员打开待审核单：表单只读、审核卡可用', () => {
+    await waitFor(() => $('appStatusPill').textContent === '待预审', '打开待预审详情');
+    check('内部预审员打开待预审单：表单只读、预审卡可用', () => {
       assert.equal($('appTitle').disabled, true);
       assert.equal($('reviewOpinion').disabled, false);
       assert.equal($('btnApprove').disabled, false);
@@ -365,18 +365,18 @@ try {
 
     click($, 'btnReject');
     await tick(30);
-    check('空审核意见被前端拦截，状态不变', () => {
-      assert.match($('toast').textContent, /审核意见必填/);
-      assert.equal($('appStatusPill').textContent, '待审核');
+    check('空预审意见被前端拦截，状态不变', () => {
+      assert.match($('toast').textContent, /预审意见必填/);
+      assert.equal($('appStatusPill').textContent, '待预审');
     });
 
-    setVal($, 'reviewOpinion', '演示驳回：飞行区域需避开净空保护区，请修改后重报。');
+    setVal($, 'reviewOpinion', '演示退回：飞行区域需避开净空保护区，请修改后重报。');
     click($, 'btnReject');
-    await waitFor(() => $('appStatusPill').textContent === '已驳回', '驳回完成');
-    check('驳回后写入审核记录、操作日志并推进到结果归档', () => {
-      assert.match($('appStatusPill').textContent, /已驳回/);
+    await waitFor(() => $('appStatusPill').textContent === '退回补正', '退回完成');
+    check('退回后写入预审记录、操作日志并推进到结果归档', () => {
+      assert.match($('appStatusPill').textContent, /退回补正/);
       assert.match($('flowSteps').querySelector('.flow-step.current').textContent, /结果归档/);
-      assert.match($('reviewList').textContent, /演示驳回/);
+      assert.match($('reviewList').textContent, /演示退回/);
       assert.equal($('queueList').querySelectorAll('.queue-item').length, 0);
     });
     const tab = [...$('flowTabs').querySelectorAll('button')].find(b => b.dataset.tab === 'history');
@@ -397,7 +397,7 @@ try {
     const item = [...$('appList').querySelectorAll('.app-item')]
       .find(el => Number(el.dataset.id) === firstId);
     item.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
-    await waitFor(() => $('appStatusPill').textContent === '已驳回', '打开已驳回申请');
+    await waitFor(() => $('appStatusPill').textContent === '退回补正', '打开退回补正申请');
     clickAct($, 'revise');
     await waitFor(() => $('appStatusPill').textContent === '草稿', '退回草稿');
     check('退回修改后恢复为可编辑草稿', () => {
@@ -414,38 +414,38 @@ try {
     });
     clickAct($, 'submit');
     await waitFor(() => backend.state.apps.get(firstId).status === 'submitted', '重新提交');
-    check('重新提交后再次进入待审核并生成新编号', () => {
-      assert.equal($('appStatusPill').textContent, '待审核');
+    check('重新提交后再次进入待预审并生成新编号', () => {
+      assert.equal($('appStatusPill').textContent, '待预审');
       assert.match(backend.state.apps.get(firstId).application_no, /^FA/);
     });
   }
 
-  /* ---------- 阶段 D：审核员批复 ---------- */
-  console.log('\n阶段 D · 审核员：批复通过 → 归档');
+  /* ---------- 阶段 D：内部预审员预审 ---------- */
+  console.log('\n阶段 D · 内部预审员：预审通过 → 归档');
   {
     const { $ } = await openSession('reviewer', backend);
     const firstId = [...backend.state.apps.keys()][0];
     const queueItem = $('queueList').querySelector('.queue-item');
     queueItem.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }));
-    await waitFor(() => $('appStatusPill').textContent === '待审核', '打开待批复申请');
+    await waitFor(() => $('appStatusPill').textContent === '待预审', '打开待预审申请');
     setVal($, 'reviewOpinion', '材料齐全、区域与时段均无冲突，同意按计划实施。');
     click($, 'btnApprove');
-    await waitFor(() => $('appStatusPill').textContent === '已批复', '批复完成');
-    check('批复后状态为已批复、审核意见与批复时间落库', () => {
+    await waitFor(() => $('appStatusPill').textContent === '预审通过', '预审完成');
+    check('预审后状态为预审通过、预审意见与预审时间落库', () => {
       const app = backend.state.apps.get(firstId);
       assert.equal(app.status, 'approved');
       assert.ok(app.decided_at);
       assert.equal(app.reviews.length, 2);
-      assert.match($('appStatusPill').textContent, /已批复/);
+      assert.match($('appStatusPill').textContent, /预审通过/);
     });
-    check('归档态只读且不再出现提交 / 审核动作', () => {
+    check('归档态只读且不再出现提交 / 预审动作', () => {
       const acts = [...$('actionBtns').querySelectorAll('button')].map(b => b.dataset.act);
       assert.ok(!acts.includes('submit'));
       assert.ok(!acts.includes('save'));
       assert.equal($('btnApprove').disabled, true);
       assert.equal($('appTitle').disabled, true);
     });
-    check('全链路共产生 2 份申请、结束于 1 已批复 + 1 草稿', () => {
+    check('全链路共产生 2 份申请、结束于 1 预审通过 + 1 草稿', () => {
       const states = [...backend.state.apps.values()].map(a => a.status).sort();
       assert.deepEqual(states, ['approved', 'draft']);
       assert.ok(backend.state.logs.length >= 4);

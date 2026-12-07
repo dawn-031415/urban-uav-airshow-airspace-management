@@ -128,9 +128,9 @@ try {
     assert.equal(shapes.length, initialCount);
   });
   check('顶栏显示当前用户与角色', () => {
-    assert.match($('userBadge').textContent, /审核|管理员|reviewer|admin|王五/);
+    assert.match($('userBadge').textContent, /预审|系统管理员|reviewer|admin|王五/);
   });
-  check('审核人员可写（提交按钮启用受选中态控制）', () => {
+  check('内部预审员可写（提交按钮启用受选中态控制）', () => {
     assert.equal($('btnSubmitOne').disabled, true);   // 尚未选中区域
     assert.equal($('btnSubmitAll').disabled, true);   // 尚无草稿
   });

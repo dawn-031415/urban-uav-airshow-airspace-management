@@ -1,6 +1,6 @@
 /**
  * 为《用户使用手册（2026-11-30 新版）》补拍两张关键截图：
- * 1) 申请者门户注册表单；2) 管理员运行概览的注册账号审核卡片。
+ * 1) 申请者门户注册表单；2) 系统管理员运行概览的注册账号预审卡片。
  *
  * 用法：node scripts/capture-manual-shots.mjs（需后端 8000 已启动）
  * 会临时注册一个测试账号，截图后由外部命令清理；脚本本身不访问项目共享盘。
@@ -31,7 +31,7 @@ try { const r = await fetch('http://127.0.0.1:8000/api/'); backendUp = r.status 
 catch { /* no backend */ }
 assert.ok(backendUp, '后端 8000 未启动');
 
-// 临时注册账号，让管理员审核卡片有真实待审数据
+// 临时注册账号，让系统管理员预审卡片有真实待预审数据
 const reg = await fetch('http://127.0.0.1:8000/api/auth/register/', {
   method: 'POST', headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify({
@@ -127,21 +127,21 @@ try {
   await evalJs('document.querySelector(".ap-login-card").scrollIntoView({block:"start"}); true');
   await shot('29_申请者注册表单.png');
 
-  // 2) 管理员注册审核卡片
+  // 2) 系统管理员注册预审卡片
   await cmd('Page.navigate', { url: DEV_URL });
   await until('document.readyState === "complete" && window.__APP_BOOTED__ === true', '内部工作台启动');
   await sleep(400);
   assert.ok(await evalJs('document.querySelector(".demo-chip[data-user=\\"admin01\\"]").click(); true'),
-    '管理员 chip 可点击');
+    '系统管理员 chip 可点击');
   await sleep(120);
   assert.ok(await evalJs('document.getElementById("btnLogin").click(); true'), '登录按钮可点击');
   await until('!document.getElementById("workbenchView").hidden '
-    + '&& !!document.getElementById("cRegistrationList")', '管理员登录完成', 20000);
+    + '&& !!document.getElementById("cRegistrationList")', '系统管理员登录完成', 20000);
   await until('document.querySelectorAll("#cRegistrationList .reg-review-row").length > 0',
-    '注册审核列表渲染', 20000);
+    '注册预审列表渲染', 20000);
   await evalJs('document.getElementById("cRegistrationPanel").scrollIntoView({block:"center"}); true');
   await sleep(350);
-  await shot('30_管理员注册审核卡片.png');
+  await shot('30_系统管理员注册预审卡片.png');
 } finally {
   try { ws?.close(); } catch { /* noop */ }
   shutdown();

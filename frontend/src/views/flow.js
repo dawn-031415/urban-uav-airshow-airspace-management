@@ -1,5 +1,5 @@
 /**
- * 主业务流程视图：飞行申请草稿 -> 冲突预检 -> 提交受理 -> 审核批复 -> 结果归档。
+ * 主业务流程视图：飞行申请草稿 -> 冲突预检 -> 提交申报 -> 内部预审 -> 结果归档。
  *
  * 全部状态变更都通过后端状态机接口完成；本视图只负责展示、编辑与动作派发。
  * 与区域登记工作台共用顶栏 / 状态栏，通过 main.js 的导航切换。
@@ -178,7 +178,7 @@ export function mountFlow({ service, config }) {
     const box = $('flowRole');
     box.replaceChildren();
     if (!me) return;
-    const role = isReviewer() ? '审核端' : '申请端';
+    const role = isReviewer() ? '预审端' : '申请端';
     box.append(node('span', 'role-tag', role));
     box.append(node('b', '', me.real_name || me.username || ''));
     box.append(node('small', '', me.role_display || me.role || ''));
@@ -227,7 +227,7 @@ export function mountFlow({ service, config }) {
     const box = $('queueList');
     box.replaceChildren();
     if (!queue.length) {
-      box.append(node('div', 'queue-empty', '当前没有待审核申请'));
+      box.append(node('div', 'queue-empty', '当前没有待预审申请'));
       return;
     }
     queue.forEach(app => {
@@ -251,9 +251,9 @@ export function mountFlow({ service, config }) {
     $('appHeading').textContent = current?.title || form?.title || '新建飞行申请';
     $('appSub').textContent = current
       ? (current.application_no
-        ? `受理编号 ${current.application_no} · ${meta?.hint || ''}`
+        ? `申报编号 ${current.application_no} · ${meta?.hint || ''}`
         : `本地草稿 #${current.id} · ${meta?.hint || ''}`)
-      : '填写信息后保存为草稿，草稿不占用受理编号';
+      : '填写信息后保存为草稿，草稿不占用申报编号';
 
     const box = $('appMeta');
     box.replaceChildren();
@@ -320,15 +320,15 @@ export function mountFlow({ service, config }) {
       add('创建申请草稿', formatDateTime(current.created_at),
         `申请人 ${current.applicant_info?.real_name || current.applicant_info?.username || '—'}`);
       if (current.submitted_at) {
-        add('提交受理', formatDateTime(current.submitted_at),
-          `受理编号 ${current.application_no || '—'} · 冲突判定 ${current.conflict_level || 'unchecked'}`);
+        add('提交申报', formatDateTime(current.submitted_at),
+          `申报编号 ${current.application_no || '—'} · 冲突判定 ${current.conflict_level || 'unchecked'}`);
       }
       (current.reviews || []).forEach(r => add(
-        `${r.action_display || (r.action === 'approve' ? '批复通过' : '驳回申请')} · ${r.reviewer_name || ''}`,
+        `${r.action_display || (r.action === 'approve' ? '预审通过' : '退回补正')} · ${r.reviewer_name || ''}`,
         formatDateTime(r.decided_at), r.opinion,
         r.action === 'approve' ? 'good' : 'bad'));
       if (current.decided_at && !(current.reviews || []).length) {
-        add('审核完成', formatDateTime(current.decided_at), '');
+        add('预审完成', formatDateTime(current.decided_at), '');
       }
       const meta = STATUS_META[current.status];
       add(`当前状态：${meta?.label || current.status}`, '', meta?.hint || '');
@@ -338,7 +338,7 @@ export function mountFlow({ service, config }) {
     reviews.replaceChildren();
     const list = current?.reviews || [];
     if (!list.length) {
-      reviews.append(node('div', 'empty-state small', '尚未产生审核意见'));
+      reviews.append(node('div', 'empty-state small', '尚未产生预审意见'));
     } else {
       list.forEach(r => {
         const card = node('div', `review-item ${r.action}`);
@@ -382,7 +382,7 @@ export function mountFlow({ service, config }) {
     }
   }
 
-  /* ---------------- 冲突预检 / 审核卡 ---------------- */
+  /* ---------------- 冲突预检 / 预审卡 ---------------- */
 
   function renderConflicts() {
     const summary = $('conflictSummary');
@@ -530,7 +530,7 @@ export function mountFlow({ service, config }) {
 
     const rec = precheck.recommendation || {};
     if (rec && rec.path_name) {
-      recBox.append(node('div', 'rec-line', `审批路径：${rec.path_name}`));
+      recBox.append(node('div', 'rec-line', `申报路径：${rec.path_name}`));
       if (rec.sla_working_days) recBox.append(node('div', 'rec-line', `建议 SLA：${rec.sla_working_days} 个工作日`));
       if (Array.isArray(rec.countersign_depts) && rec.countersign_depts.length) {
         recBox.append(node('div', 'rec-line', `会签：${rec.countersign_depts.join(' / ')}`));
@@ -566,7 +566,7 @@ export function mountFlow({ service, config }) {
   const ACTIONS = {
     save: { label: '保存草稿', cls: '', ico: 'save' },
     precheck: { label: '冲突预检', cls: '', ico: 'scan' },
-    submit: { label: '提交受理', cls: 'primary', ico: 'upload' },
+    submit: { label: '提交申报', cls: 'primary', ico: 'upload' },
     cancel: { label: '取消申请', cls: '', ico: 'close' },
     revise: { label: '退回修改', cls: '', ico: 'edit' },
     remove: { label: '删除草稿', cls: 'danger', ico: 'trash' },
@@ -600,7 +600,7 @@ export function mountFlow({ service, config }) {
     if (!current) {
       note.append(node('span', '', '本地草稿尚未保存 · 保存后才可运行冲突预检'));
     } else if (a.canReview) {
-      note.append(node('span', '', '审核端：请在右侧填写审核意见后批复或驳回'));
+      note.append(node('span', '', '预审端：请在右侧填写预审意见后预审或退回'));
     } else if (a.canEdit) {
       note.append(node('span', '', meta?.hint || ''));
     } else if (!a.isOwner) {
@@ -701,7 +701,7 @@ export function mountFlow({ service, config }) {
     activeTab = 'basic';
     switchTab('basic');
     if (isReviewer()) {
-      try { await refreshLogs(); renderHistory(); } catch { /* 日志仅审核员可读 */ }
+      try { await refreshLogs(); renderHistory(); } catch { /* 日志仅内部预审员可读 */ }
     }
     if (announce) setStatus(`已打开申请 ${obj.application_no || `#${obj.id}`}`);
   }
@@ -741,7 +741,7 @@ export function mountFlow({ service, config }) {
       busy = false;
       if (btn) setBusy(btn, false);
       // 动作可能改变状态 / 角色可用动作，重新同步只读态，
-      // 避免 setBusy 把已禁用的审核按钮重新放开。
+      // 避免 setBusy 把已禁用的预审按钮重新放开。
       setFormReadonly(Boolean(current) && !acts().canEdit);
     }
   }
@@ -772,7 +772,7 @@ export function mountFlow({ service, config }) {
         const saved = await service.submit(id);
         conflict = normalizeConflicts(saved?.conflict_snapshot);
         await applyServerObject(saved);
-        setStatus(`提交成功，受理编号 ${saved.application_no || '—'}`, 'ok');
+        setStatus(`提交成功，申报编号 ${saved.application_no || '—'}`, 'ok');
         toast(`提交成功：${saved.application_no || ''}`);
       } catch (err) {
         const blocked = conflictFromError(err);
@@ -816,14 +816,14 @@ export function mountFlow({ service, config }) {
   async function decide(btn, kind) {
     const opinion = $('reviewOpinion').value.trim();
     if (!opinion) {
-      toast('审核意见必填，请填写批复或驳回依据');
+      toast('预审意见必填，请填写预审或退回依据');
       $('reviewOpinion').focus();
       return;
     }
     const conditions = ($('reviewConditions')?.value || '')
       .split(/[,，、\n]/).map(s => s.trim()).filter(Boolean);
     await withBusy(btn, async () => {
-      // 四种审核决定：批复 / 附条件批复 / 退回补充 / 驳回（参考审核台 4 按钮）
+      // 四种预审决定：预审 / 附条件预审 / 退回补充 / 退回（参考预审台 4 按钮）
       const saved = kind === 'approveWithConditions'
         ? await service.approveWithConditions(currentId(), opinion, conditions)
         : await service[kind](currentId(), opinion);
@@ -831,15 +831,15 @@ export function mountFlow({ service, config }) {
       if ($('reviewConditions')) $('reviewConditions').value = '';
       await applyServerObject(saved);
       const labels = {
-        approve: '批复成功', approveWithConditions: '附条件批复成功',
-        returnForSupplement: '已退回补充', reject: '驳回成功',
+        approve: '预审成功', approveWithConditions: '附条件预审成功',
+        returnForSupplement: '已退回补充', reject: '退回成功',
       };
       const toasts = {
-        approve: '申请已批复通过', approveWithConditions: '已附条件批复并生成备案编号',
-        returnForSupplement: '已退回申请者补充材料', reject: '申请已驳回',
+        approve: '申请预审通过通过', approveWithConditions: '已附条件预审并生成申报编号',
+        returnForSupplement: '已退回申请者补充材料', reject: '申请退回补正',
       };
-      setStatus(labels[kind] || '审核完成', 'ok');
-      toast(toasts[kind] || '审核完成');
+      setStatus(labels[kind] || '预审完成', 'ok');
+      toast(toasts[kind] || '预审完成');
     });
   }
 
@@ -1059,7 +1059,7 @@ export function mountFlow({ service, config }) {
       setStatus(`部分数据加载失败：${err.message}`, 'error');
       try { await refreshList(); } catch { /* 保留上次的空列表 */ }
     }
-    // 操作日志只有审核端可读，失败时静默降级为空，不影响主流程
+    // 操作日志只有预审端可读，失败时静默降级为空，不影响主流程
     try { if (isReviewer()) await refreshLogs(); }
     catch { logs = []; }
     if (!current) {

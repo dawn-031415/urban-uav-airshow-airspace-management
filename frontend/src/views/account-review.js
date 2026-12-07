@@ -1,8 +1,8 @@
 /**
- * 运行概览内的「注册账号审核」卡片。
+ * 运行概览内的「注册账号预审」卡片。
  *
  * 只调用服务端 /api/auth/registrations*，前端不自行决定权限：
- * 后端已限制仅管理员访问，这里只按 /api/auth/me/ 的 is_admin 控制可见性。
+ * 后端已限制仅系统管理员访问，这里只按 /api/auth/me/ 的 is_admin 控制可见性。
  */
 import { $, toast } from '../ui.js';
 
@@ -31,7 +31,7 @@ export function mountAccountReview({ client }) {
     if (!box) return;
     box.replaceChildren();
     if (!Array.isArray(rows) || !rows.length) {
-      box.append(el('div', 'empty-state small', '当前没有待审核的注册申请'));
+      box.append(el('div', 'empty-state small', '当前没有待预审的注册申请'));
       return;
     }
     for (const row of rows) {
@@ -49,7 +49,7 @@ export function mountAccountReview({ client }) {
       approve.type = 'button';
       approve.dataset.action = 'approve';
       approve.dataset.id = String(row.id);
-      const reject = el('button', 'ghost', '驳回');
+      const reject = el('button', 'ghost', '退回');
       reject.type = 'button';
       reject.dataset.action = 'reject';
       reject.dataset.id = String(row.id);
@@ -68,20 +68,20 @@ export function mountAccountReview({ client }) {
       render(await client.get('/auth/registrations/'));
     } catch (err) {
       render([]);
-      toast(`注册审核列表加载失败：${err.message || err}`);
+      toast(`注册预审列表加载失败：${err.message || err}`);
     }
   }
 
   async function review(id, action) {
     let reason = '';
     if (action === 'reject') {
-      reason = window.prompt('请输入驳回原因', '请补充注册资料后重新申请') || '';
+      reason = window.prompt('请输入退回原因', '请补充注册资料后重新申请') || '';
       if (!reason.trim()) return;
     }
     try {
       const result = await client.post(`/auth/registrations/${id}/review/`,
         { action, reason: reason.trim() });
-      toast(result?.detail || (action === 'approve' ? '已激活' : '已驳回'));
+      toast(result?.detail || (action === 'approve' ? '已激活' : '退回补正'));
       await refresh();
     } catch (err) {
       toast(`操作失败：${err.message || err}`);

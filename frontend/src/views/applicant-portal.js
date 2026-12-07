@@ -1,7 +1,7 @@
 /**
  * 申请者服务门户的业务视图。
  *
- * 与内部工作台刻意分离：这里没有审核队列、批复按钮、规则配置与指挥大屏，
+ * 与内部工作台刻意分离：这里没有预审队列、预审按钮、规则配置与指挥大屏，
  * 只有申请者自己可做的动作（草稿 / 预检 / 提交 / 撤销 / 修改重提）。
  * 判定逻辑仍以服务端为准，本模块只负责表单归一化、展示与动作派发。
  */
@@ -347,8 +347,8 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
       ensureMapReady();
     }
     setStatus({
-      mine: '我的申请：查看进度、批复意见与后续操作',
-      new: '新建申请：填写 → 预检 → 保存草稿 / 提交受理',
+      mine: '我的申请：查看进度、预审意见与后续操作',
+      new: '新建申请：填写 → 预检 → 保存草稿 / 提交申报',
       precheck: '合规预检：纯读校验，不落库、不改变申请状态',
     }[view]);
   }
@@ -404,11 +404,11 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
       try {
         const info = await auth.registrationStatus(username);
         if (info.status === 'pending') {
-          showError('账号待管理员审核激活，请审核通过后再登录');
+          showError('账号待系统管理员预审激活，请预审通过后再登录');
           return;
         }
         if (info.status === 'rejected') {
-          showError('注册申请已驳回，请联系管理员确认原因');
+          showError('注册申请退回补正，请联系系统管理员确认原因');
           return;
         }
       } catch { /* 查询失败时退回通用错误文案 */ }
@@ -539,7 +539,7 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
         <div class="ap-report-score"><b>${score}</b><span>风险评分 · ${esc(vm.risk?.levelName || vm.risk?.level || '未评级')}</span></div>
         ${findings}
         ${tags ? `<div class="ap-report-tags">${tags}</div>` : ''}
-        ${vm.route?.pathName ? `<p class="ap-report-note">建议审批路径：${esc(vm.route.pathName)}（${esc(vm.route.slaWorkingDays)} 个工作日）</p>` : ''}
+        ${vm.route?.pathName ? `<p class="ap-report-note">建议申报路径：${esc(vm.route.pathName)}（${esc(vm.route.slaWorkingDays)} 个工作日）</p>` : ''}
         <p class="ap-report-note">规则版本 ${esc(vm.ruleVersion)}${vm.checkedAt ? ` · ${esc(formatDateTime(vm.checkedAt))}` : ''} · 判定以服务端为准</p>
       </div>`;
     container.hidden = false;
@@ -576,10 +576,10 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
     const count = status => allApps.filter(a => a.status === status).length;
     const cards = [
       { label: '全部申请', value: allApps.length, sub: '含草稿与历史申请', cls: 'slate' },
-      { label: '待审核', value: count(STATUS.SUBMITTED), sub: '已受理，等待批复', cls: 'blue' },
-      { label: '已批复', value: count(STATUS.APPROVED), sub: '可按批复组织飞行', cls: 'teal' },
+      { label: '待预审', value: count(STATUS.SUBMITTED), sub: '已提交，等待预审', cls: 'blue' },
+      { label: '预审通过', value: count(STATUS.APPROVED), sub: '可按预审组织飞行', cls: 'teal' },
       { label: '需我处理', value: count(STATUS.REJECTED) + count(STATUS.RETURNED),
-        sub: '驳回 / 退回补充', cls: 'amber' },
+        sub: '退回 / 退回补充', cls: 'amber' },
     ];
     $('apKpis').innerHTML = cards.map(c => `
       <div class="ap-kpi ap-kpi-${c.cls}"><span>${esc(c.label)}</span><b>${c.value}</b><small>${esc(c.sub)}</small></div>
@@ -595,7 +595,7 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
       const buttons = [];
       buttons.push(`<button type="button" data-action="detail" data-id="${s.id}">查看详情</button>`);
       if (actions.canPrecheck) buttons.push(`<button type="button" data-action="precheck" data-id="${s.id}">合规预检</button>`);
-      if (actions.canSubmit) buttons.push(`<button type="button" data-action="submit" data-id="${s.id}">提交受理</button>`);
+      if (actions.canSubmit) buttons.push(`<button type="button" data-action="submit" data-id="${s.id}">提交申报</button>`);
       if (actions.canEdit) buttons.push(`<button type="button" data-action="edit" data-id="${s.id}">编辑草稿</button>`);
       if (actions.canRevise) buttons.push(`<button type="button" data-action="revise" data-id="${s.id}">退回草稿修改</button>`);
       if (actions.canCancel) buttons.push(`<button type="button" data-action="cancel" data-id="${s.id}">撤销申请</button>`);
@@ -642,20 +642,20 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
       : (typeof app.conditions_json === 'string' ? app.conditions_json : '');
     const buttons = [];
     if (actions.canPrecheck) buttons.push(`<button type="button" data-action="precheck" data-id="${app.id}">合规预检</button>`);
-    if (actions.canSubmit) buttons.push(`<button type="button" data-action="submit" data-id="${app.id}">提交受理</button>`);
+    if (actions.canSubmit) buttons.push(`<button type="button" data-action="submit" data-id="${app.id}">提交申报</button>`);
     if (actions.canEdit) buttons.push(`<button type="button" data-action="edit" data-id="${app.id}">编辑草稿</button>`);
     if (actions.canRevise) buttons.push(`<button type="button" data-action="revise" data-id="${app.id}">退回草稿修改</button>`);
     if (actions.canCancel) buttons.push(`<button type="button" data-action="cancel" data-id="${app.id}">撤销申请</button>`);
     $('apDetailBody').innerHTML = `
       <div class="ap-detail-grid">
-        <div><span>受理编号</span><b>${esc(s.no)}</b></div>
+        <div><span>申报编号</span><b>${esc(s.no)}</b></div>
         <div><span>当前状态</span><b>${esc(s.statusLabel)}</b></div>
         <div><span>飞行时段</span><b>${esc(s.window)}</b></div>
         <div><span>活动类型</span><b>${esc(s.purpose || '—')}</b></div>
       </div>
-      <div class="ap-block"><h4>审批记录</h4>
-        ${reviews || '<div class="ap-review-row"><b>—</b><span>尚无审批记录</span></div>'}
-        ${conditions ? `<div class="ap-review-row"><b>批复条件</b><span>${esc(conditions)}</span></div>` : ''}
+      <div class="ap-block"><h4>预审记录</h4>
+        ${reviews || '<div class="ap-review-row"><b>—</b><span>尚无预审记录</span></div>'}
+        ${conditions ? `<div class="ap-review-row"><b>预审通过条件</b><span>${esc(conditions)}</span></div>` : ''}
       </div>
       <div class="ap-block"><h4>可用操作</h4>
         <div class="ap-app-actions">${buttons.join('') || '<span class="ap-inline-note">当前状态无需操作</span>'}</div>
@@ -687,7 +687,7 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
           drones: app.drones || [],
         });
         const hint = $('apEditingHint');
-        hint.textContent = `正在编辑草稿 #${app.id}（${app.application_no || '无受理编号'}）；保存后将更新这份申请。`;
+        hint.textContent = `正在编辑草稿 #${app.id}（${app.application_no || '无申报编号'}）；保存后将更新这份申请。`;
         hint.hidden = false;
         setView('new');
         return;
@@ -701,7 +701,7 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
       if (action === 'submit') {
         try {
           await applicationService.submit(id);
-          notify('已提交受理，可在列表中查看审核进度');
+          notify('已提交申报，可在列表中查看预审进度');
           await loadMine();
           await openDetail(id);
         } catch (err) {
@@ -760,7 +760,7 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
         : await applicationService.create(form);
       editingId = app.id;
       const hint = $('apEditingHint');
-      hint.textContent = `草稿已保存：#${app.id}。可继续修改或提交受理。`;
+      hint.textContent = `草稿已保存：#${app.id}。可继续修改或提交申报。`;
       hint.hidden = false;
       clearFormCache();
       notify(editingId ? '草稿已保存' : '草稿已创建');
@@ -795,8 +795,8 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
         throw err;
       }
       clearFormCache();
-      notify('申请已提交受理');
-      setStatus('申请已提交，等待内部人员审批', 'success');
+      notify('申请已提交申报');
+      setStatus('申请已提交，等待内部人员预审', 'success');
       await loadMine();
       setView('mine');
       await openDetail(id);
@@ -890,7 +890,7 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
         showRegister(false);
         $('apLoginUsername').value = payload.username;
         $('apLoginPassword').value = '';
-        showError(result?.detail || '注册成功，请等待管理员审核激活后登录', 'success');
+        showError(result?.detail || '注册成功，请等待系统管理员预审激活后登录', 'success');
       } catch (err) {
         regError.textContent = err?.message || '注册失败，请稍后重试';
         regError.hidden = false;

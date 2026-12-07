@@ -161,7 +161,7 @@ test('conflictFromError：只解析 409 的阻断明细', () => {
   assert.equal(conflictFromError({ status: 409, payload: { detail: '非法状态迁移' } }), null);
 });
 
-test('availableActions：申请者 / 审核员 / 状态矩阵', () => {
+test('availableActions：申请者 / 内部预审员 / 状态矩阵', () => {
   const applicant = { id: 1, is_reviewer: false, is_admin: false };
   const reviewer = { id: 2, is_reviewer: true, is_admin: false };
   const draft = { id: 9, status: STATUS.DRAFT, applicant_info: { id: 1 } };
@@ -189,11 +189,11 @@ test('applicationSummary / formatBytes / formatArea / 元数据完整', () => {
     start_time: '2026-11-13T02:00:00Z', end_time: '2026-11-13T04:00:00Z',
     applicant_info: { real_name: '张三' }, conflict_level: 'none',
   });
-  assert.equal(s.statusLabel, '待审核');
+  assert.equal(s.statusLabel, '待预审');
   assert.equal(s.no, 'FA202611090001');
   assert.equal(s.tone, 'blue');
   assert.ok(s.window.includes('→'));
-  assert.equal(applicationSummary({ status: STATUS.DRAFT }).no, '草稿 · 无受理编号');
+  assert.equal(applicationSummary({ status: STATUS.DRAFT }).no, '草稿 · 无申报编号');
   assert.equal(formatBytes(512), '512 B');
   assert.equal(formatBytes(2048), '2.0 KB');
   assert.equal(formatArea([]), '—');

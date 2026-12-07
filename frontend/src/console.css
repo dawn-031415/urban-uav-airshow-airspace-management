@@ -355,7 +355,7 @@
   .command-deck { min-height: 680px; }
 }
 
-/* ---------------- 内部工作台：角色隔离与审批待办 ---------------- */
+/* ---------------- 内部工作台：角色隔离与预审待办 ---------------- */
 .portal-switch {
   display: inline-block; margin-top: 14px; color: #1D6FE8; font-size: 12px;
   text-decoration: none; border-bottom: 1px dashed rgba(29, 111, 232, .45);
@@ -392,7 +392,7 @@
   .review-banner .primary { width: 100%; }
 }
 
-/* 注册账号审核卡片 */
+/* 注册账号预审卡片 */
 #cRegistrationPanel[hidden] { display: none !important; }
 .reg-review-row {
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
