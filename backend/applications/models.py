@@ -198,6 +198,9 @@ class Attachment(models.Model):
         PLAN = "plan", "飞行计划书"
         LICENSE = "license", "执照"
         INSURANCE = "insurance", "保险"
+        # FR-032：草稿态上传的申报附件，仅留档、不参与预审、不映射 M 编码（K-17/K-18）
+        PILOT_LICENSE = "pilot_license", "飞行员资格证"
+        UAV_LICENSE = "uav_license", "无人机许可证/适航证明"
         OTHER = "other", "其他"
 
     application = models.ForeignKey(FlightApplication, null=True, blank=True,

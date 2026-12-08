@@ -942,3 +942,117 @@ class CancelHardTests(APITestCase):
         self.applicant.delete()  # SET_NULL：日志保留
         log.refresh_from_db()
         self.assertIsNone(log.actor)
+
+
+class DroneTotalAndCategoryTests(APITestCase):
+    """FR-031/032（K-15~K-20）：总架数一致性 + 两类申报附件类别。"""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(
+            username="fr31_applicant", password="app123456",
+            real_name="多机型测试", role=User.Role.APPLICANT,
+            phone="13500000001")
+
+    def setUp(self):
+        self._media = tempfile.mkdtemp(prefix="fr31-")
+        self.client.force_authenticate(self.user)
+
+    def tearDown(self):
+        shutil.rmtree(self._media, ignore_errors=True)
+
+    def _payload(self, **overrides):
+        now = timezone.now() + timedelta(days=4)
+        payload = {
+            "title": "多机型测试",
+            "flight_area": _geojson_box(BASE_LON, BASE_LAT, 0.001),
+            "start_time": now.isoformat(),
+            "end_time": (now + timedelta(hours=1)).isoformat(),
+            "max_altitude_m": 90,
+            "drone_total": 3,
+            "drones": [
+                {"model_name": "M300", "quantity": 2, "operator_name": "甲"},
+                {"model_name": "M30", "quantity": 1, "operator_name": "乙"},
+            ],
+        }
+        payload.update(overrides)
+        return payload
+
+    def _create(self, **overrides):
+        return self.client.post("/api/applications/", self._payload(**overrides),
+                                format="json")
+
+    # ---------- 合计校验 ----------
+
+    def test_matching_total_creates_multiple_drones(self):
+        resp = self._create()
+        self.assertEqual(resp.status_code, 201, resp.data)
+        self.assertEqual(
+            FlightApplication.objects.get(pk=resp.data["id"]).drones.count(), 2)
+
+    def test_mismatched_total_returns_400(self):
+        resp = self._create(drone_total=99)
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("drone_total", resp.data)
+        self.assertIn("99", str(resp.data))
+
+    def test_full_update_replaces_drones_and_rechecks_total(self):
+        created = self._create()
+        pk = created.data["id"]
+        # 更新为单行合计 5
+        ok = self.client.put(
+            f"/api/applications/{pk}/",
+            self._payload(drone_total=5, drones=[
+                {"model_name": "M350", "quantity": 5, "operator_name": "丙"}]),
+            format="json")
+        self.assertEqual(ok.status_code, 200, ok.data)
+        app = FlightApplication.objects.get(pk=pk)
+        self.assertEqual(app.drones.count(), 1)
+        self.assertEqual(app.drones.first().model_name, "M350")
+        # 更新合计不一致 → 400
+        bad = self.client.put(
+            f"/api/applications/{pk}/",
+            self._payload(drone_total=8, drones=[
+                {"model_name": "M350", "quantity": 5, "operator_name": "丙"}]),
+            format="json")
+        self.assertEqual(bad.status_code, 400)
+
+    # ---------- 附件类别 ----------
+
+    def test_new_categories_upload_and_download(self):
+        created = self._create()
+        pk = created.data["id"]
+        for category in ("pilot_license", "uav_license"):
+            with self.subTest(category=category):
+                with override_settings(MEDIA_ROOT=self._media):
+                    resp = self.client.post(
+                        f"/api/applications/{pk}/attachments/",
+                        {"file": SimpleUploadedFile(
+                            f"{category}.pdf", b"%PDF-1.4 x",
+                            content_type="application/pdf"),
+                         "category": category},
+                        format="multipart")
+                self.assertEqual(resp.status_code, 201, resp.data)
+                self.assertEqual(resp.data["category"], category)
+                self.assertTrue(resp.data["sha256"])
+                # 下载走既有端点（同一 MEDIA_ROOT 上下文内）
+                with override_settings(MEDIA_ROOT=self._media):
+                    dl = self.client.get(resp.data["url"])
+                self.assertEqual(dl.status_code, 200)
+
+    def test_new_categories_not_in_material_mapping(self):
+        from compliance.services import ATTACHMENT_TO_MATERIAL
+        self.assertNotIn("pilot_license", ATTACHMENT_TO_MATERIAL)
+        self.assertNotIn("uav_license", ATTACHMENT_TO_MATERIAL)
+
+    def test_invalid_category_400(self):
+        created = self._create()
+        pk = created.data["id"]
+        with override_settings(MEDIA_ROOT=self._media):
+            resp = self.client.post(
+                f"/api/applications/{pk}/attachments/",
+                {"file": SimpleUploadedFile(
+                    "x.pdf", b"%PDF", content_type="application/pdf"),
+                 "category": "not_a_category"},
+                format="multipart")
+        self.assertEqual(resp.status_code, 400)

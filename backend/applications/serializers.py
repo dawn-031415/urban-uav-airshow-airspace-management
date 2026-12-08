@@ -138,6 +138,22 @@ class FlightApplicationSerializer(serializers.ModelSerializer):
         if not has_area and not has_circle:
             raise serializers.ValidationError(
                 {"flight_area": "需提供 flight_area，或同时提供 center_point 与 radius_m"})
+
+        # FR-031 / K-16：drone_total 手填，但必须与各行架数合计一致（API 层不被绕过）。
+        # 局部更新未提供 drones 时，用实例已存的机型行计算合计，避免误判。
+        if "drones" in attrs:
+            drones = attrs["drones"] or []
+        elif self.instance is not None:
+            drones = [{"quantity": d.quantity}
+                      for d in self.instance.drones.all()]
+        else:
+            drones = []
+        total = self._effective(attrs, "drone_total")
+        if total is not None and drones:
+            drone_sum = sum(int(d.get("quantity", 0) or 0) for d in drones)
+            if int(total) != drone_sum:
+                raise serializers.ValidationError(
+                    {"drone_total": f"总架数 {total} 与机型行合计 {drone_sum} 不一致"})
         return attrs
 
     def create(self, validated_data):
