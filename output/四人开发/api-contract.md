@@ -1,11 +1,13 @@
-# 接口契约（内部执行 · V1.4）
+# 接口契约（内部执行 · V1.5）
 
 > T-A02 骨架 → T-A04 部分评审 → T-A04 收尾定稿。输入：`backend/airshow/urls.py`、README「REST 接口」端点表、
 > `00_阶段计划与红线.md`、C 的 `真源对照表.md`（T-C02）、B 的 `契约入出参_B.md`（T-B04）、
 > 以及 `compliance/` 与 `applications/` 代码实测（C 侧字段）。
 > 逐条登记 method / path / 权限 / 成功码 / 错误码；**V1.0 入参与出参已全部填实**，字段明细见第 6 节。
-> 口径：以 `urls.py` 注册数为准（V1.1 为 7 auth + 5 APIView + 8 router = 20 条；V1.0 历史口径为 16 条），
-> 另附 README 35 行端点映射（V1.0 为 30 行 + E31 附件下载 + E32~E35 注册审核），无虚构端点；
+> 口径：以 `urls.py` 注册数为准（V1.1~V1.4 为 7 auth + 5 APIView + 8 router = 20 条；
+> **V1.5 为 9 auth + 5 APIView + 9 router = 23 条**，新增 R21/R22 审核员管理 auth 路径与 R23 常用证件 router；
+> cancel-hard / export-package 为 R11 ViewSet 的 `@action` 子动作，不单列主表注册行；V1.0 历史口径为 16 条），
+> 另附 41 行端点映射（V1.0 为 30 行 + E31 附件下载 + E32~E35 注册审核 + E36~E41 V1.5 增量），无虚构端点；
 > 实测发现的 3 处方法登记差异（R13/R14/R16）已在第 4 节变更记录与第 6.4 节更正。
 >
 > 版本沿革：V0.1（T-A02 骨架）→ V0.9（T-A04 部分评审：并入 C 真源对照、状态码语义核对、409 detail 实测）
@@ -14,13 +16,14 @@
 > → V1.1 交互补充（2026-12-01 FR-030：预审结果原位展示与表单会话保留；**不新增接口**，端点表与主表行数不变）
 > → V1.2（2026-12-01：登记 cancel-hard 与审核员管理两组**规划端点**，尚未注册，见 §7）
 > → V1.3（2026-12-02：补 §6.2.5 多机型动态行与草稿附件交互条款，**不新增已注册端点**）
-> → V1.4（2026-12-04：定位改为主办方申报辅助工具，补 §6.2.6 自检 WARN 边界与申报包条款，登记 PDF 导出**规划端点**，见 §7）。
+> → V1.4（2026-12-04：定位改为主办方申报辅助工具，补 §6.2.6 自检 WARN 边界与申报包条款，登记 PDF 导出**规划端点**，见 §7）
+> → **V1.5（2026-12-08：B 侧 `feature/cxl-b-backend` 已实现并合入 main；主表按 `urls.py` 实测 20→23 条、映射 35→40 行，§7 原规划端点除 3 条 WARN 文案缺口外均已转入主表）**。
 >
-> **重要口径**：截至本版，第 1/2 节主表仍以 `urls.py` 实际注册为准（20 条 / 35 行）。§7 所列端点是任务书已冻结的**待实现契约**，尚未进入主表；不得据此宣称代码已覆盖。
+> **重要口径**：自 V1.5 起，第 1/2 节主表以 `urls.py` 实际注册为准（**23 条 / 41 行**）。§7 保留为历史冻结口径与缺口追踪，原 P01~P05 已落地并迁入主表；P06 `drone_total` 一致性校验复用既有申请端点，同样已落地。未落地项仅在 §7 明确标注，不得据此宣称代码已覆盖。
 
 ---
 
-## 1. 主表：urls.py 注册清单（20 条）
+## 1. 主表：urls.py 注册清单（23 条）
 
 | # | 注册类型 | View / ViewSet | Method | Path | 权限 | 成功码 | 错误码 | 入参（摘要） | 出参（摘要） |
 |---|---|---|---|---|---|---|---|---|---|
@@ -44,13 +47,19 @@
 | R18 | auth path | RegistrationStatusView | POST | `/api/auth/registration-status/` | 公开 | 200 | 400 | `username` | `status`,`status_display`,`is_active` |
 | R19 | auth path | RegistrationAdminView | GET | `/api/auth/registrations/` | 管理员 | 200 | 401 / 403 | 无请求体 | 待审核 / 已驳回账号数组 |
 | R20 | auth path | RegistrationReviewView | POST | `/api/auth/registrations/{id}/review/` | 管理员 | 200 | 400 / 401 / 403 / 404 | `action`=`approve`\|`reject`,`reason`（驳回选填） | `detail`,`id`,`username`,`registration_status`,`is_active` |
+| R21 | auth path | ReviewerView | GET / POST | `/api/auth/reviewers/` | 管理员（IsAdmin） | 200 / 201 | 400 / 401 / 403 | GET 无；POST `username`,`password`,`real_name` | GET 审核员数组（最多 100 条，`password` 不出参）；POST `id`,`username`,`real_name`,`role=reviewer`,`is_active`,`registration_status=approved` |
+| R22 | auth path | ReviewerStatusView | POST | `/api/auth/reviewers/{id}/activate\|deactivate/` | 管理员（IsAdmin） | 200 | 400 / 401 / 403 / 404 | 无（路径 id + action） | `detail`,`id`,`is_active`（重复启停 400） |
+| R23 | router | CredentialInfoViewSet | GET / POST / PUT / PATCH / DELETE | `/api/credentials/`、`/api/credentials/{id}/` | 登录；owner 隔离（仅本人） | 200 / 201 / 204 | 400 / 401 / 404 | `label`,`credential_no`,`valid_until`（选填）,`remark`（选填）；`owner` 服务端注入 | 分页对象 / 单条全字段（含 `owner`）；过期证件不阻断提交 |
 
 > R13/R14/R16 的 Method 已按代码实测更正，原 README/骨架登记的差异见第 4 节。
-> `admin/` 为 Django 后台，不计入本契约的 20 条注册（V1.0 历史口径为 16 条）。
+> `admin/` 为 Django 后台，不计入本契约的 23 条注册（V1.0 历史口径为 16 条）。
+> **R11 子动作（不单列注册行）**：`POST /api/applications/{id}/cancel-hard/`（`cancel_reason` 必填 ≤200，五态可取消、draft 400，硬删除 + 独立 OperationLog + 两类通知；400/401/403/404/409）、
+> `GET /api/applications/{id}/export-package/`（本人或管理员，`application/pdf`，PDF 含辅助工具声明 / 申请信息 / 自检结果 / 材料清单 / 附件索引与 SHA-256；400/401/403/404），
+> 以及既有 `submit`/`approve`/`reject`/`return`/`revise`/`conflicts`/`precheck`/`review-queue`/`attachments` 等动作。
 
 ---
 
-## 2. 附：README 端点映射（35 行）
+## 2. 附：端点映射（41 行）
 
 | # | 对应注册 | 方法 | 路径 | 说明 | 权限 | 成功码 | 错误码 | 入参（摘要） | 出参（摘要） |
 |---|---|---|---|---|---|---|---|---|---|
@@ -75,6 +84,14 @@
 | E33 | R18 | POST | `/api/auth/registration-status/` | 按账号查询审核进度 | 公开 | 200 | 400 | `username` | `status`,`status_display`,`is_active` |
 | E34 | R19 | GET | `/api/auth/registrations/` | 待审核 / 已驳回账号列表 | 管理员 | 200 | 401 / 403 | 无 | 账号数组（最多 100 条） |
 | E35 | R20 | POST | `/api/auth/registrations/{id}/review/` | 管理员激活 / 驳回注册 | 管理员 | 200 | 400 / 401 / 403 / 404 | `action`,`reason` | 审核结果与账号状态 |
+| E36 | R11 | POST | `/api/applications/{id}/cancel-hard/` | 硬删除取消（K-01~K-06），独立审计 + 两类通知 | 本人或管理员；reviewer 403 | 200 | 400 / 401 / 403 / 404 / 409 | `cancel_reason`（必填 ≤200） | `detail`,`id`,`application_no`,`status_before`,`cancelled_at` |
+| E37 | R21 | GET | `/api/auth/reviewers/` | 审核员列表（最多 100 条） | 管理员 | 200 | 401 / 403 | 无 | 审核员数组（`password` 不出参） |
+| E38 | R21 | POST | `/api/auth/reviewers/` | 创建审核员（固定 role/is_active/registration_status） | 管理员 | 201 | 400 / 401 / 403 | `username`,`password`,`real_name` | `id`,`username`,`real_name`,`role`,`is_active`,`registration_status` |
+| E39 | R22 | POST | `/api/auth/reviewers/{id}/activate\|deactivate/` | 启用 / 停用审核员（不改 registration_status） | 管理员 | 200 | 400 / 401 / 403 / 404 | 无 | `detail`,`id`,`is_active` |
+| E40 | R23 | GET / POST / PUT / PATCH / DELETE | `/api/credentials/`、`/api/credentials/{id}/` | 常用证件信息复用（owner 隔离，过期不阻断） | 登录；仅本人 | 200 / 201 / 204 | 400 / 401 / 404 | `label`,`credential_no`,`valid_until`,`remark` | 分页对象 / 单条（含 `owner`） |
+| E41 | R11 | GET | `/api/applications/{id}/export-package/` | 申报包 PDF 导出（含声明 / 申请信息 / 附件 SHA-256 索引） | 本人或管理员 | 200 | 400 / 401 / 403 / 404 | 无（路径 id） | `application/pdf` + `Content-Disposition` |
+
+> E36~E41 为 V1.5 增量（B 侧已实现并实测）；映射表 35→41 行，此处以实际列出为准，差异说明见第 4 节。
 | E17 | R11 | GET | `/api/applications/review-queue/` | 待审核队列 | 审核员 | 200 | 401 / 403 | 列表 query | 分页对象（仅 `submitted`） |
 | E18 | R12 | GET | `/api/operation-logs/` | 操作日志 | 审核员 | 200 | 401 / 403 | `action`（包含匹配） | 分页对象 |
 | E19 | R11 | GET | `/api/applications/{id}/precheck/` | 合规预审（CMP-* + C-01~C-08 快照，纯读） | 登录 | 200 | 400 / 401 / 404 | 路径 `id` | 合规 + 空间双快照（§6.2） |
@@ -132,6 +149,7 @@
 | **V1.1 → V1.2（2026-12-01，待实施）** | 追加 FR-028 取消申请（`/api/applications/{id}/cancel-hard/`）与 FR-029 审核员管理（`/api/auth/reviewers/` 及 activate/deactivate）两组**规划端点**；沿用现有 7 态状态机，`/cancel/` 软撤销保留并存；B 尚未实现，端点未进 `urls.py`，详见 §7 |
 | **V1.2 → V1.3（2026-12-02，待实施）** | 补 §6.2.5 FR-031 多机型动态行（默认 1 行 / 上限 10 行 / 每行机型·架数·操作员·执照编号 / `drone_total` 手填且与行合计一致，前后端校验）与 FR-032 草稿附件（先存草稿再上传、`pilot_license`/`uav_license` 选填仅留档、不映射 M 编码、不参与预审）；**不新增端点** |
 | **V1.3 → V1.4（2026-12-04，待实施）** | 定位改为主办方申报辅助工具；补 §6.2.6 自检 WARN 边界与申报包口径；新增 `GET /api/applications/{id}/export-package/` **规划端点**（PDF + 附件目录，附件仍走既有着录接口）；角色与 7 态状态机不变，只改展示文案；附件目录复用既有下载接口；B 尚未实现，端点未进 `urls.py`，详见 §7 |
+| **V1.4 → V1.5（2026-12-08，B 已合入）** | B 侧 `feature/cxl-b-backend` 合入 main，原 §7 规划端点落地：主表 20→23 条（R21/R22 审核员管理、R23 常用证件 router），映射 35→41 行（E36~E41）；R11 增加 `cancel-hard` / `export-package` 两个 `@action` 子动作；新增 `pilot_license`/`uav_license` 附件类别、7 个申报要素选填字段与 `deadline_hint`/`jurisdiction_hint` 计算字段（迁移 0006/0007）；`reportlab>=4.2,<5` 入 requirements。**WARN 缺口**：`selfcheck_warnings()` 的 `missing_fields`/`ground_safety_unconfirmed`/`attachment_uploaded` 三条仅函数定义 + 单测直调，未接入任何 API 出口，FR-035/040 仍标待补；判定真源 `rules.py` 既有分支与 75/55/30 / maxFormationCount=1500 零改动 |
 
 ---
 
@@ -254,7 +272,7 @@
 - **附件类别**：新增 `pilot_license`（飞行员资格证）、`uav_license`（无人机许可证/适航证明）两个 `Attachment.Category` choices（仅 choices 变更，需生成迁移但无表结构变更）；不追加 M 编码映射，不改 `ATTACHMENT_TO_MATERIAL` 与 `rules.py`。
 - **边界**：附件全部选填、仅留档、不参与合规预审；上传后仍可能提示 M02/M03 缺失，属预期行为。上传不得改变既有预审结论展示，前端不得因上传重跑或改写结论。
 
-### 6.2.6 主办方申报辅助工具定位与自检边界（V1.4 增量，2026-12-04；待实施）
+### 6.2.6 主办方申报辅助工具定位与自检边界（V1.4 增量，2026-12-04；V1.5 部分落地）
 
 - **定位**：系统是主办方申报辅助工具——帮助准备材料、合规自检、进度跟踪与导出申报包；**不审批、不出具许可、不代替 UOM 与公安机关判断**。上一版「官方审批模拟平台」分析已归档为方案对比稿，不作为实施依据。
 - **展示文案**：审核人员 → 内部预审员、批复 → 预审通过/建议提交、驳回 → 退回补正、`filing_no` → 申报编号；reviewer/admin 权限模型与 7 状态 / 9 条迁移及 `transition()` 守卫均不变，仅改展示层文案。
@@ -262,7 +280,8 @@
 - **自检 WARN 边界**：申报要素、申报时限、申报路径、地面安全均为 WARN 提示，允许缺项/缺件提交；不新增 BLOCK 规则，不改 75/55/30 阈值，`backend/compliance/rules.py` 既有判定分支零改动，只追加 WARN 文案。
 - **材料清单联动**：只做可视化对照；上传附件或勾选「已线下确认」不得改变既有预审结论，也不得将附件展示为「材料已核验」。
 - **证件复用**：轻量「常用证件信息」表（证号 / 有效期 / 归属对象 / 备注），申请填报时可引用并回填文本；不做完整资质台账、不做绑定校验、到期不阻断提交。
-- **申报包**：采用「PDF + 附件目录」，不打包 ZIP。PDF 含辅助工具声明、申请信息、自检结果、材料清单、附件索引（文件名 + SHA-256），页脚须含「辅助工具，不产生行政许可」；附件文件仍走既有下载端点，前端展示附件目录表。新增端点见 §7.P01（尚未实现）。
+- **申报包**：采用「PDF + 附件目录」，不打包 ZIP。PDF 含辅助工具声明、申请信息、自检结果、材料清单、附件索引（文件名 + SHA-256），页脚须含「辅助工具，不产生行政许可」；附件文件仍走既有下载端点，前端展示附件目录表。新增端点见 §7.P01。
+- **2026-12-08 落地状态（B 侧 V1.5）**：`export-package/` 已返回 PDF（5 项测试）；申报要素 7 字段、`pilot_license`/`uav_license` 附件类别、证件 CRUD owner 隔离、`deadline_hint`/`jurisdiction_hint` 计算字段均已落地（迁移 0006/0007，9 项测试）。**未闭合**：`selfcheck_warnings()` 另三条文案（缺项 / 地面安全 / 附件留档）无 API 出口、无前端自检区，FR-035/036/040 仍待补；PDF 页脚按 C 定稿逐字执行，D 前端下载按钮待联调。
 
 ### 6.3 状态机与权限口径（7 状态 / 9 条 ALLOWED）
 
@@ -295,24 +314,26 @@
 | C 侧 R04~R08、R13~R16 与 E10/E19/E22~E30 | 已按 T-C02 + 代码实测逐条并入，无 TODO(C) |
 | 状态机口径 | 7 状态/9 条，与 `transition.py` 及 A 分支 `a0976dc` 一致 |
 | 方法登记差异 | R13/R14/R16 三处已更正，详见第 4 节 |
-| 版本 | V1.4；主表/映射仍为代码实测 20 条 / 35 行，§7 规划端点未注册、不计入 |
-| V1.2~V1.4 规划端点 | 共 6 条（cancel-hard、reviewers 三组、export-package 等）已在 §7 冻结字段口径；B 未实现，`urls.py` 无对应注册，禁止在 README 或主表中当作已覆盖 |
-| 12-04 定位与 WARN 边界 | §6.2.6 已冻结；`rules.py` 既有分支与 75/55/30 阈值零改动，新增自检只 WARN 不 BLOCK |
+| 版本 | V1.5；主表 **23 条** / 映射 **41 行**（`urls.py` 实测，B 侧已合入）；§7 为历史冻结口径与缺口追踪 |
+| V1.2~V1.5 端点落地 | 原 §7 六项规划口径中，cancel-hard、reviewers 三组、export-package、`drone_total` 校验均已实现并迁入主表（R11 子动作 / R21~R23 / E36~E41）；WARN 三条文案未接 API 出口，见 §7 缺口 |
+| 12-04 定位与 WARN 边界 | §6.2.6 已冻结；`rules.py` 既有分支与 75/55/30 / maxFormationCount=1500 阈值零改动（git diff 仅追加 `selfcheck_warnings()` 纯文案函数）；实际接入 API 的 WARN 仅 `deadline_hint` / `jurisdiction_hint` 两条 |
 
 ---
 
-## 7. 规划端点（V1.2~V1.4 冻结口径 · 尚未注册，待 B 实现）
+## 7. 规划端点落地追踪（V1.2~V1.4 冻结口径 · V1.5 迁移状态）
 
-> 本节不是 `urls.py` 注册清单。以下端点来自四份任务书与 `_事实基线.md` K-01~K-30，**业务代码尚未实现**，不得计入主表 20 条 / 映射 35 行，也不得在 FR 追踪中标为「已覆盖」。B 实现并实测后，由 A 升版主表并迁移本节条目。
+> 本节保留 V1.2~V1.4 的冻结字段口径作为历史追踪。B 侧 `feature/cxl-b-backend` 已实现 P01~P06 的代码落点并合入 main，A 已在 V1.5 将它们迁入第 1/2 节主表（23 条 / 41 行）。
+> **唯一未闭合项**：§6.2.6 的 5 条 WARN 文案中，仅 `deadline_near` / `path_name` 两条通过计算字段 `deadline_hint` / `jurisdiction_hint` 接入申请详情 API；`missing_fields` / `ground_safety_unconfirmed` / `attachment_uploaded` 三条仍停留在函数定义与单测直调，没有 API 出口，FR-035/040 因此保持「待补」。
 
-| # | Method / Path | 规划权限 | 入参 | 成功出参 | 错误码 | 状态 |
+| # | Method / Path | 规划权限 | 入参 | 成功出参 | 错误码 | V1.5 状态 |
 |---|---|---|---|---|---|---|
-| P01 | `GET /api/applications/{id}/export-package/` | 本人或管理员 | 无（路径 id） | `application/pdf`；PDF 含辅助工具声明 / 申请信息 / 自检结果 / 材料清单 / 附件索引（文件名 + SHA-256）；页脚「辅助工具，不产生行政许可」 | 400 / 401 / 403 / 404 | 待实现（V1.4） |
-| P02 | `POST /api/applications/{id}/cancel-hard/` | 本人或管理员；reviewer 403 | `cancel_reason`（必填，strip 后非空，≤200） | `detail` / `id` / `application_no` / `status_before` / `cancelled_at` | 400 / 401 / 403 / 404 | 待实现（V1.2） |
-| P03 | `GET /api/auth/reviewers/` | 管理员 | 无 | 审核员数组（`password` 不出参） | 401 / 403 | 待实现（V1.2） |
-| P04 | `POST /api/auth/reviewers/` | 管理员 | `username` / `password` / `real_name`（最小字段） | `id` / `username` / `real_name` / `role=reviewer` / `is_active=true` / `registration_status=approved` | 400 / 401 / 403 | 待实现（V1.2） |
-| P05 | `POST /api/auth/reviewers/{id}/activate/`、`POST /api/auth/reviewers/{id}/deactivate/` | 管理员 | 无 | `detail` / `id` / `is_active` | 401 / 403 / 404 | 待实现（V1.2） |
-| P06 | `drone_total` 一致性校验（复用既有申请端点，非新端点） | 申请者/管理员 | `drone_total` 与 `drones[].quantity` | 不一致 400；一致则正常保存/提交 | 400 / 401 / 403 / 409 | 待实现（V1.3） |
+| P01 | `GET /api/applications/{id}/export-package/` | 本人或管理员 | 无（路径 id） | `application/pdf`；PDF 含辅助工具声明 / 申请信息 / 自检结果 / 材料清单 / 附件索引（文件名 + SHA-256）；页脚「辅助工具，不产生行政许可」 | 400 / 401 / 403 / 404 | ✅ 已落地 → R11 子动作 / E41 |
+| P02 | `POST /api/applications/{id}/cancel-hard/` | 本人或管理员；reviewer 403 | `cancel_reason`（必填，strip 后非空，≤200） | `detail` / `id` / `application_no` / `status_before` / `cancelled_at` | 400 / 401 / 403 / 404 | ✅ 已落地 → R11 子动作 / E36 |
+| P03 | `GET /api/auth/reviewers/` | 管理员 | 无 | 审核员数组（`password` 不出参） | 401 / 403 | ✅ 已落地 → R21 / E37 |
+| P04 | `POST /api/auth/reviewers/` | 管理员 | `username` / `password` / `real_name`（最小字段） | `id` / `username` / `real_name` / `role=reviewer` / `is_active=true` / `registration_status=approved` | 400 / 401 / 403 | ✅ 已落地 → R21 / E38 |
+| P05 | `POST /api/auth/reviewers/{id}/activate/`、`POST /api/auth/reviewers/{id}/deactivate/` | 管理员 | 无 | `detail` / `id` / `is_active` | 401 / 403 / 404 | ✅ 已落地 → R22 / E39（实际 URL 为 `{id}/{action}/`） |
+| P06 | `drone_total` 一致性校验（复用既有申请端点，非新端点） | 申请者/管理员 | `drone_total` 与 `drones[].quantity` | 不一致 400；一致则正常保存/提交 | 400 / 401 / 403 / 409 | ✅ 已落地 → R11 serializer（6 项测试） |
+| P07 | WARN 文案三条（缺项 / 地面安全 / 附件留档） | — | `selfcheck_warnings()` 参数 | 仅函数定义 + 单测直调 | — | ⚠️ **未接 API 出口**：FR-035/040 待补，需 D 前端自检区与 B Serializer 字段补齐 |
 
 **P02 留痕与通知约束**：硬删除前写独立 `audit.OperationLog`（`action=application.cancel_hard`，`detail` 含 `cancel_reason` / `status_before` / `application_no` / `title` / `attachments[{id,original_name,sha256}]` / `operator_role` / `operator_username`，actor `SET_NULL`）；本人取消通知全体管理员与审核人员，管理员代取消通知申请者本人 + 全体管理员，level=WARN；全程 `transaction.atomic()` + advisory lock；既有 `/cancel/` 软撤销保留并存，按钮分别标注「撤销申请」与「取消申请（删除）」。
 

@@ -270,13 +270,13 @@ curl -X POST -H "Authorization: Bearer $TOKEN" .../api/applications/1/submit/
 ### 验收命令
 
 ```bash
-docker compose exec backend python manage.py test accounts compliance applications -v 1  # 100 项单测（独立测试库）
+docker compose exec backend python manage.py test accounts compliance applications -v 1  # 146 项单测（独立测试库）
 docker compose exec backend python manage.py verify_api              # 20 项接口验收（真实库，事务回滚）
 docker compose exec backend python manage.py verify_demo             # 14 项模型层验收
 docker compose exec backend python manage.py verify_reference        # 43 项参考能力验收（真实库，事务回滚）
 
 cd frontend
-npm test                       # 61 项前端单测（纯函数 / 源码级，无需后端）
+npm test                       # 64 项前端单测（纯函数 / 源码级，无需后端）
 npm run verify:closure         # 32 项真实 HTTP 闭环（需后端运行）
 npm run verify:ui              # 18 项 jsdom UI 交互闭环（需后端运行）
 npm run verify:flow            # 20 项主流程 UI 闭环（内存后端，不写库）
@@ -289,14 +289,15 @@ npm run verify:precheck-form   # 8 项预审结果与表单保留浏览器回归
 npm run build                  # 双入口生产构建（index.html + applicant.html）
 ```
 
-> 统一门禁为 **14 条 361/361**（后端 177 = 100 单测 + 14 + 20 + 43；前端 184 = 64 + 20 + 18 + 32 + 8 + 6 + 20 + 10 + 6；2026-12-01 FR-030 新增 6 项、2026-12-07 FR-033 新增 3 项前端单测；历史 358/352/341/339 见测试报告 §7/§10/§12/§13），固定执行顺序见
+> 统一门禁为 **14 条 407/407**（后端 223 = 146 单测 + 14 + 20 + 43；前端 184 = 64 + 20 + 18 + 32 + 8 + 6 + 20 + 10 + 6；2026-12-01 FR-030 新增 6 项、2026-12-07 FR-033 新增 3 项前端单测、2026-12-08 B 侧新增 46 项后端单测；历史 361/358/352/341/339 见测试报告 §7/§10/§12/§13.1），固定执行顺序见
 > `output/四人开发/test-report-本期.md` §7。另增补充回归 `npm run verify:precheck-form`（8/8，FR-030，不计入 14 条门禁）；
-> 2026-12-04 申报辅助工具 P0~P2 九项与 FR-031/032 目前为任务书冻结口径、业务代码尚未实施：
-> 契约已升 V1.4（`api-contract.md` §7 登记规划端点），FR 追踪 40 行中 12 条标「待补」
-> （FR-028/029、FR-031~040）。2026-12-07 D 的 FR-033 双门户文案改造合入后，A 按固定顺序
-> 全量复跑，14 条为 **361/361** 全绿（后端 177 + 前端 184；F11 补充回归 8/8）。
-> **FR-033 已由 D 落地并转为已覆盖**；其余 11 条待补仍未实施。C 侧六块会签已合入，
-> WARN 边界、PDF 声明与既有口径保留均有逐条结论；明细与清理记录见 `test-report-本期.md` §13。
+> 2026-12-08 B 侧 `feature/cxl-b-backend` 后端合入：契约升 V1.5（主表 23 条 / 映射 41 行，原 §7 规划端点已迁入），
+> FR 追踪 40 行中 **37 条已覆盖 / 3 条待补**（FR-035/036/040）。A 按固定顺序全量复跑，
+> 14 条为 **407/407** 全绿（后端 223 + 前端 184；F11 补充回归 8/8）。
+> **B 侧落地**：cancel-hard 硬删除取消、审核员管理、drone_total 一致性校验、申报包 PDF 导出、
+> 申报要素 7 字段与证件复用 owner 隔离；`rules.py` 既有判定分支与阈值零改动。
+> **3 条待补**：FR-035/040 的 WARN 三条文案（缺项 / 地面安全 / 附件留档）仅函数定义 + 单测直调，
+> 未接 API 出口；FR-036 的材料清单对照表前端未实现。C 侧六块会签已合入，明细与清理记录见 `test-report-本期.md` §13.2。
 > 条件脚本 `npm run verify:amap-modes`
 > （6 项高德 Key 双模式验证，A 于 2026-11-29 复跑全绿）：依赖 D 本地 `.env.local` 的有效
 > Web 端 Key + jscode，无 Key 环境必失败，因此**不纳入统一门禁**，仅作 D-R02 条件验证。
