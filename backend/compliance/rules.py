@@ -555,10 +555,42 @@ def check_slot_capacity(payload: dict, existing: Iterable[dict], zones: Iterable
     }
 
 
+def selfcheck_warnings(*, missing_fields: bool = False,
+                       deadline_near: bool = False,
+                       path_name: str = "", sla_working_days=None,
+                       ground_safety_unconfirmed: bool = False,
+                       attachment_uploaded: bool = False) -> list[dict]:
+    """主办方辅助自检的 WARN 文案（K-27，2026-12-04 追加）。
+
+    纯文案函数：只产出 WARN 提示，绝不进入 precheck() 的 BLOCK 分支、
+    不改 75/55/30 阈值、不改任何既有判定。文案逐字对齐 C 会签 §2.3。
+    """
+    messages: list[tuple[str, str]] = []
+    if missing_fields:
+        messages.append(("DECLARATION_INCOMPLETE",
+                         "申报要素尚有缺项，建议补全后再提交；本提示不影响提交。"))
+    if deadline_near:
+        messages.append(("DEADLINE_NEAR",
+                         "距计划起飞时间较近，建议尽早准备申报材料。"))
+    if path_name:
+        days = f"{sla_working_days} 个工作日" if sla_working_days is not None else "约定时限"
+        messages.append(("ROUTE_HINT",
+                         f"根据当前填报，建议路径：{path_name}（{days}），请以官方渠道为准。"))
+    if ground_safety_unconfirmed:
+        messages.append(("GROUND_SAFETY_UNCONFIRMED",
+                         "地面安全事项尚未确认，请线下核实；本提示不影响提交。"))
+    if attachment_uploaded:
+        messages.append(("ATTACHMENT_ARCHIVED",
+                         "上传文件仅作留档，不参与预审；如仍需 M02/M03，"
+                         "请通过材料清单提交。"))
+    return [{"code": code, "level": WARN, "message": text}
+            for code, text in messages]
+
+
 __all__ = [
     "MATERIALS", "RISK_WEIGHTS", "DEFAULT_CONFIG", "RULE_CATALOG",
     "PASS", "WARN", "BLOCK", "REFERENCE_TEXT_GAP",
     "legal_deadline_for_start", "normalize_application", "compute_height",
     "risk_score", "required_material_codes", "recommendation_for_risk",
-    "build_finding", "precheck", "check_slot_capacity",
+    "build_finding", "precheck", "check_slot_capacity", "selfcheck_warnings",
 ]

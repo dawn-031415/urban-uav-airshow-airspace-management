@@ -11,6 +11,7 @@
 - /api/auth/registrations/<id>/review/ 管理员激活 / 驳回
 - /api/auth/reviewers/          管理员查看 / 创建审核员
 - /api/auth/reviewers/<id>/activate|deactivate/ 管理员停用 / 启用审核员
+- /api/credentials/             常用证件信息（仅本人）
 - /api/                         DRF 路由根目录
 """
 from django.conf import settings
@@ -25,7 +26,7 @@ from accounts.views import (MeView, RegisterView, RegistrationAdminView,
                             RegistrationReviewView, RegistrationStatusView,
                             ReviewerStatusView, ReviewerView)
 from airspace.views import AirspaceZoneViewSet, NoFlyZoneViewSet
-from applications.views import FlightApplicationViewSet
+from applications.views import CredentialInfoViewSet, FlightApplicationViewSet
 from audit.views import OperationLogViewSet
 from compliance.views import (AnalyticsView, CommandCenterView, DashboardView,
                               MaterialFileViewSet, NotificationViewSet,
@@ -37,6 +38,7 @@ router.register("zones", AirspaceZoneViewSet, basename="zone")
 router.register("no-fly-zones", NoFlyZoneViewSet, basename="noflyzone")
 router.register("applications", FlightApplicationViewSet,
                 basename="application")
+router.register("credentials", CredentialInfoViewSet, basename="credential")
 router.register("operation-logs", OperationLogViewSet,
                 basename="operationlog")
 # 合规规则引擎（参考江西低空运行平台）

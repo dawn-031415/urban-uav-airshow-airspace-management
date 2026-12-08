@@ -23,8 +23,9 @@ from rest_framework.response import Response
 from airshow.permissions import IsReviewer
 from audit.services import log_action
 from compliance import services as compliance_services
-from .models import Attachment, FlightApplication
-from .serializers import (AttachmentSerializer, FlightApplicationSerializer)
+from .models import Attachment, CredentialInfo, FlightApplication
+from .serializers import (AttachmentSerializer, CredentialInfoSerializer,
+                          FlightApplicationSerializer)
 from .services.conflict import (RULE_VERSION, apply_check_result,
                                 check_conflicts)
 from .services.transition import transition
@@ -535,3 +536,20 @@ class FlightApplicationViewSet(viewsets.ModelViewSet):
         )
         resp["X-File-Sha256"] = attachment.sha256
         return resp
+
+
+class CredentialInfoViewSet(viewsets.ModelViewSet):
+    """常用证件信息（K-28）：仅本人可见 / 可维护，owner 由服务端注入。
+
+    GET /api/credentials/    列表（仅本人）
+    POST /api/credentials/   新建
+    GET/PUT/PATCH/DELETE /api/credentials/{id}/  详情（仅本人）
+    """
+    serializer_class = CredentialInfoSerializer
+
+    def get_queryset(self):
+        return (CredentialInfo.objects.filter(owner=self.request.user)
+                .order_by("-created_at"))
+
+    def perform_create(self, serializer):
+        serializer.save(owner=self.request.user)

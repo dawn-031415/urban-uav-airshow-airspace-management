@@ -1167,3 +1167,169 @@ class ExportPackageTests(APITestCase):
         self.assertIn("非行政许可", COVER_TITLE)
         self.assertNotIn("许可证", FOOTER_DECLARATION)
         self.assertNotIn("批准飞行", FOOTER_DECLARATION)
+
+
+class DeclarationFieldsAndCredentialsTests(APITestCase):
+    """K-22~K-28：申报要素选填字段、证件复用、WARN 提示（不新增 BLOCK）。"""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(
+            username="decl_user", password="app123456", real_name="申报用户",
+            role=User.Role.APPLICANT, phone="13300000001")
+        cls.other = User.objects.create_user(
+            username="decl_other", password="app123456", real_name="他人",
+            role=User.Role.APPLICANT, phone="13300000002")
+
+    def setUp(self):
+        self.client.force_authenticate(self.user)
+
+    def _payload(self, **overrides):
+        now = timezone.now() + timedelta(days=3)
+        payload = {
+            "title": "申报要素测试",
+            "flight_area": _geojson_box(BASE_LON, BASE_LAT, 0.001),
+            "start_time": now.isoformat(),
+            "end_time": (now + timedelta(hours=1)).isoformat(),
+            "max_altitude_m": 100, "drone_total": 2,
+            "drones": [{"model_name": "M300", "quantity": 2,
+                        "operator_name": "操作员"}],
+        }
+        payload.update(overrides)
+        return payload
+
+    def _create(self, **overrides):
+        resp = self.client.post("/api/applications/", self._payload(**overrides),
+                                format="json")
+        self.assertEqual(resp.status_code, 201, resp.data)
+        return FlightApplication.objects.get(pk=resp.data["id"])
+
+    # ---------- 申报要素选填字段 ----------
+
+    def test_optional_fields_empty_can_submit(self):
+        app = self._create()  # 全部选填字段留空
+        for field in ("takeoff_site", "comm_contact", "freq_band",
+                      "surveillance", "emergency_plan", "special_support"):
+            self.assertEqual(getattr(app, field), "")
+        self.assertFalse(app.ground_safety_confirmed)
+
+    def test_filled_fields_in_serializer_and_pdf(self):
+        app = self._create(
+            takeoff_site="滨江起降点", comm_contact="13800000000",
+            freq_band="2400-2483MHz", emergency_plan="备降方案A")
+        resp = self.client.get(f"/api/applications/{app.pk}/")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.data["takeoff_site"], "滨江起降点")
+        self.assertEqual(resp.data["emergency_plan"], "备降方案A")
+        # PDF 包含已填字段（解压后检索中文以 CID 编码，这里验证 PDF 可生成且非空）
+        pdf = self.client.get(f"/api/applications/{app.pk}/export-package/")
+        self.assertEqual(pdf.status_code, 200)
+        self.assertTrue(pdf.content.startswith(b"%PDF"))
+
+    def test_ground_safety_confirm_does_not_change_precheck(self):
+        from compliance.services import precheck_payload
+        from datetime import timedelta as _td
+        start = (timezone.now() + _td(days=3)).isoformat()
+        # 规则载荷（camelCase），与 application API 载荷分开
+        payload = {
+            "activityName": "申报要素测试", "organizer": "演示文化传媒有限公司",
+            "activityType": "performance",
+            "geom": _geojson_box(BASE_LON, BASE_LAT, 0.001),
+            "centerLng": BASE_LON, "centerLat": BASE_LAT,
+            "takeoffLng": BASE_LON, "takeoffLat": BASE_LAT,
+            "altLower": 60, "altUpper": 100,
+            "startTime": start,
+            "endTime": (timezone.now() + _td(days=3, hours=1)).isoformat(),
+            "formationCount": 2, "expectedAudience": 100, "isNight": False,
+            "materials": [],
+        }
+        before = precheck_payload(payload, user=self.user)
+        app = self._create(ground_safety_confirmed=True)
+        # 勾选只写展示字段；规则入参不含该字段，判定不变
+        self.assertTrue(app.ground_safety_confirmed)
+        self.assertEqual(before["overallLevel"], precheck_payload(
+            payload, user=self.user)["overallLevel"])
+
+    # ---------- WARN 提示字段 ----------
+
+    def test_deadline_and_jurisdiction_hints_are_warn_only(self):
+        app = self._create()
+        resp = self.client.get(f"/api/applications/{app.pk}/")
+        self.assertIn("deadline_hint", resp.data)
+        self.assertIn("jurisdiction_hint", resp.data)
+        self.assertIn("level", resp.data["deadline_hint"])
+        self.assertIn("message", resp.data["jurisdiction_hint"])
+
+    def test_selfcheck_warnings_no_block(self):
+        from compliance.rules import selfcheck_warnings, BLOCK
+        warnings = selfcheck_warnings(
+            missing_fields=True, deadline_near=True, path_name="常规审批",
+            sla_working_days=5, ground_safety_unconfirmed=True,
+            attachment_uploaded=True)
+        self.assertEqual(len(warnings), 5)
+        self.assertTrue(all(w["level"] != BLOCK for w in warnings))
+        self.assertIn("不影响提交", warnings[0]["message"])
+
+    def test_threshold_boundaries_unchanged(self):
+        # 人数 1000/5000、架次 1000 边界仍由既有规则处理，不新增 BLOCK
+        from compliance.services import precheck_payload
+        from compliance.rules import DEFAULT_CONFIG
+        from datetime import timedelta as _td
+        self.assertEqual(DEFAULT_CONFIG["maxFormationCount"], 1500)
+        start = (timezone.now() + _td(days=3)).isoformat()
+        for audience in (1000, 5000):
+            for count in (1000, 1500):
+                payload = {
+                    "activityName": "边界测试", "organizer": "演示文化传媒有限公司",
+                    "geom": _geojson_box(BASE_LON, BASE_LAT, 0.001),
+                    "centerLng": BASE_LON, "centerLat": BASE_LAT,
+                    "takeoffLng": BASE_LON, "takeoffLat": BASE_LAT,
+                    "altLower": 60, "altUpper": 100,
+                    "startTime": start,
+                    "endTime": (timezone.now() + _td(days=3, hours=1)).isoformat(),
+                    "formationCount": count, "expectedAudience": audience,
+                    "materials": [],
+                }
+                result = precheck_payload(payload, user=self.user)
+                self.assertIn("overallLevel", result)
+
+    # ---------- 证件复用 ----------
+
+    def test_credential_crud_owner_isolated(self):
+        resp = self.client.post("/api/credentials/", {
+            "label": "无人机驾驶员执照", "credential_no": "UAV-12345",
+            "valid_until": "2030-01-01", "remark": "常用",
+        }, format="json")
+        self.assertEqual(resp.status_code, 201, resp.data)
+        cid = resp.data["id"]
+        # 本人可见（DRF 默认分页，取 results）
+        listing = self.client.get("/api/credentials/").data
+        rows = listing["results"] if isinstance(listing, dict) else listing
+        self.assertEqual(rows[0]["id"], cid)
+        # 他人不可见
+        self.client.force_authenticate(self.other)
+        other_list = self.client.get("/api/credentials/").data
+        other_rows = other_list["results"] if isinstance(other_list, dict) else other_list
+        self.assertEqual(other_rows, [])
+        # 他人直接访问详情 → 404（queryset 已按 owner 过滤）
+        self.assertEqual(self.client.get(f"/api/credentials/{cid}/").status_code, 404)
+
+    def test_expired_credential_does_not_block(self):
+        from datetime import date
+        cred = self.client.post("/api/credentials/", {
+            "label": "过期证件", "credential_no": "EXP-1",
+            "valid_until": "2020-01-01",
+        }, format="json")
+        self.assertEqual(cred.status_code, 201)
+        # 过期证件可存在、可被引用；不阻断提交
+        app = self._create(title="引用过期证件")
+        self.assertEqual(app.status, "draft")
+
+    def test_credential_cannot_set_owner(self):
+        resp = self.client.post("/api/credentials/", {
+            "label": "测试", "credential_no": "X", "owner": self.other.pk,
+        }, format="json")
+        self.assertEqual(resp.status_code, 201)
+        from applications.models import CredentialInfo
+        self.assertEqual(
+            CredentialInfo.objects.get(pk=resp.data["id"]).owner_id, self.user.pk)

@@ -75,6 +75,14 @@ class FlightApplication(models.Model):
     decision_note = models.TextField("审核决定说明", blank=True)
     lock_expire_at = models.DateTimeField("审核锁定到期", null=True, blank=True)
     notes = models.TextField("备注", blank=True)
+    # 12-04 申报要素选填字段（K-23/K-27）：均选填、不参与判定、不阻断提交、进入申报包
+    takeoff_site = models.CharField("起降场地", max_length=200, blank=True)
+    comm_contact = models.CharField("通信联络", max_length=200, blank=True)
+    freq_band = models.CharField("频率带宽", max_length=100, blank=True)
+    surveillance = models.CharField("监视保障", max_length=200, blank=True)
+    emergency_plan = models.TextField("应急处置", blank=True)
+    special_support = models.TextField("特殊保障", blank=True)
+    ground_safety_confirmed = models.BooleanField("地面安全已线下确认", default=False)
     reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
                                  on_delete=models.PROTECT,
                                  related_name="decided_applications",
@@ -250,3 +258,26 @@ class ReviewRecord(models.Model):
             models.CheckConstraint(
                 condition=~Q(opinion=""), name="ck_review_opinion_required")
         ]
+
+
+class CredentialInfo(models.Model):
+    """常用证件信息（K-28）：轻量台账，仅回填文本，不校验有效期、不阻断提交。
+
+    owner 隔离：申请者只能查看 / 维护自己的证件；引用时只把文本回填到申请，
+    不绑定、不做资质校验。
+    """
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE,
+                              related_name="credentials", verbose_name="归属账号")
+    label = models.CharField("证件名称", max_length=64)
+    credential_no = models.CharField("证号", max_length=64)
+    valid_until = models.DateField("有效期至", null=True, blank=True)
+    remark = models.CharField("备注", max_length=200, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "applications_credentialinfo"
+        indexes = [models.Index(fields=["owner", "-created_at"])]
+
+    def __str__(self):
+        return f"{self.label} · {self.credential_no}"
