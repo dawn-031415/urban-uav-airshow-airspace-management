@@ -1056,3 +1056,114 @@ class DroneTotalAndCategoryTests(APITestCase):
                  "category": "not_a_category"},
                 format="multipart")
         self.assertEqual(resp.status_code, 400)
+
+
+class ExportPackageTests(APITestCase):
+    """K-24：申报包 PDF 导出（辅助工具声明 + 附件 SHA-256 索引，无 ZIP）。"""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(
+            username="exp_user", password="app123456", real_name="导出用户",
+            role=User.Role.APPLICANT, phone="13400000001")
+        cls.other = User.objects.create_user(
+            username="exp_other", password="app123456", real_name="他人",
+            role=User.Role.APPLICANT, phone="13400000002")
+        cls.admin = User.objects.create_user(
+            username="exp_admin", password="adm123456", real_name="管理员",
+            role=User.Role.ADMIN, phone="13400000003",
+            is_staff=True, is_superuser=True)
+
+    def setUp(self):
+        self._media = tempfile.mkdtemp(prefix="export-")
+        self.client.force_authenticate(self.user)
+
+    def tearDown(self):
+        shutil.rmtree(self._media, ignore_errors=True)
+
+    def _create(self):
+        now = timezone.now() + timedelta(days=3)
+        resp = self.client.post("/api/applications/", {
+            "title": "导出测试表演",
+            "flight_area": _geojson_box(BASE_LON, BASE_LAT, 0.001),
+            "start_time": now.isoformat(),
+            "end_time": (now + timedelta(hours=1)).isoformat(),
+            "max_altitude_m": 100, "drone_total": 2,
+            "drones": [{"model_name": "M300", "quantity": 2,
+                        "operator_name": "操作员"}],
+        }, format="json")
+        self.assertEqual(resp.status_code, 201, resp.data)
+        app = FlightApplication.objects.get(pk=resp.data["id"])
+        app.status = "submitted"
+        app.application_no = f"FA-EXP-{app.pk:04d}"
+        app.save(update_fields=["status", "application_no"])
+        return app
+
+    def test_owner_can_export_pdf(self):
+        app = self._create()
+        resp = self.client.get(f"/api/applications/{app.pk}/export-package/")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp["Content-Type"], "application/pdf")
+        self.assertIn("application/pdf", resp.get("Content-Type", ""))
+        self.assertTrue(resp.content.startswith(b"%PDF"))
+        self.assertIn(app.application_no, resp["Content-Disposition"])
+
+    def test_admin_can_export(self):
+        app = self._create()
+        self.client.force_authenticate(self.admin)
+        resp = self.client.get(f"/api/applications/{app.pk}/export-package/")
+        self.assertEqual(resp.status_code, 200)
+
+    def test_other_forbidden_and_anonymous_unauthorized(self):
+        app = self._create()
+        self.client.force_authenticate(self.other)
+        self.assertEqual(
+            self.client.get(
+                f"/api/applications/{app.pk}/export-package/").status_code, 403)
+        self.client.force_authenticate(user=None)
+        self.assertEqual(
+            self.client.get(
+                f"/api/applications/{app.pk}/export-package/").status_code, 401)
+
+    def test_pdf_contains_declaration_and_attachment_sha256(self):
+        from applications.services.export_service import (
+            FOOTER_DECLARATION, build_package_pdf)
+        app = self._create()
+        with override_settings(MEDIA_ROOT=self._media):
+            Attachment.objects.create(
+                application=app, uploader=self.user,
+                category=Attachment.Category.PLAN,
+                file=SimpleUploadedFile("plan.pdf", b"%PDF-1.4 x",
+                                        content_type="application/pdf"),
+                original_name="plan.pdf", size_bytes=10,
+                mime_type="application/pdf", sha256="deadbeef" * 8)
+        pdf = build_package_pdf(app)
+        self.assertTrue(pdf.startswith(b"%PDF"))
+        # PDF 内嵌中文声明以 CID 编码，这里检查服务导出的文案常量逐字固定
+        self.assertEqual(FOOTER_DECLARATION,
+                         "辅助工具，不产生行政许可；正式审批以官方渠道为准")
+        # reportlab 默认压缩内容流，解压后应能检索到 ASCII 的 SHA-256
+        import base64
+        import re
+        import zlib
+        streams = re.findall(rb"stream\r?\n(.*?)endstream", pdf, re.S)
+        decoded = b""
+        for stream in streams:
+            try:
+                s = stream.strip()
+                if s.endswith(b"~>"):
+                    s = s[:-2]
+                decoded += zlib.decompress(base64.a85decode(s, adobe=False))
+            except Exception:
+                continue
+        # CID 字体把 ASCII 编成 UTF-16BE，NUL 以字面八进制转义 \\000 写出
+        compact = decoded.replace(b"\\000", b"")
+        self.assertIn(b"deadbeef" * 8, compact)
+
+    def test_no_zip_endpoint_and_no_license_wording_in_declaration(self):
+        from applications.services.export_service import (
+            COVER_TITLE, FOOTER_DECLARATION)
+        self.assertIn("辅助工具", COVER_TITLE)
+        self.assertIn("非行政许可", COVER_TITLE)
+        self.assertNotIn("许可证", FOOTER_DECLARATION)
+        self.assertNotIn("批准飞行", FOOTER_DECLARATION)

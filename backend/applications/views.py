@@ -143,6 +143,34 @@ class FlightApplicationViewSet(viewsets.ModelViewSet):
 
     # ---------- 冲突预检（纯读） ----------
 
+    @action(detail=True, methods=["get"], url_path="export-package")
+    def export_package(self, request, pk=None):
+        """GET /api/applications/{id}/export-package/ —— 申报包 PDF（K-24）。
+
+        仅本人或管理员可下载；附件目录作为 PDF 内的索引表（文件名 + SHA-256），
+        附件文件仍走既有下载端点，不打包 ZIP、不出具许可表述。
+        """
+        from django.http import HttpResponse
+        from .services.export_service import build_package_pdf
+
+        application = get_object_or_404(FlightApplication, pk=pk)
+        if (application.applicant_id != request.user.pk
+                and not getattr(request.user, "is_admin", False)):
+            raise PermissionDenied("只能下载本人申请的申报包")
+        try:
+            pdf = build_package_pdf(application)
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise ValidationError({"detail": f"申报包生成失败：{exc}"})
+        response = HttpResponse(pdf, content_type="application/pdf")
+        filename = application.application_no or f"application-{application.pk}"
+        response["Content-Disposition"] = (
+            f'attachment; filename="{filename}.pdf"')
+        log_action(action="application.export_package", actor=request.user,
+                   target_type="applications.flightapplication",
+                   target_id=str(application.pk), request=request,
+                   detail={"application_no": application.application_no})
+        return response
+
     @action(detail=True, methods=["get"], url_path="conflicts")
     def conflicts(self, request, pk=None):
         """GET /api/applications/{id}/conflicts/ —— 不写库、不改状态。"""
