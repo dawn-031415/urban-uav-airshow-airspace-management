@@ -114,6 +114,17 @@ def build_package_pdf(application: FlightApplication) -> bytes:
         ["无人机总架数", str(application.drone_total)],
         ["预计观众人数", str(application.expected_audience)],
     ]
+    # 12-04 申报要素选填字段：已填的进入申报包（K-27）
+    for label, value in (
+        ("起降场地", application.takeoff_site),
+        ("通信联络", application.comm_contact),
+        ("频率带宽", application.freq_band),
+        ("监视保障", application.surveillance),
+        ("应急处置", application.emergency_plan),
+        ("特殊保障", application.special_support),
+    ):
+        if value:
+            info.append([label, value])
     story.append(_kv_table(info))
     story.append(Spacer(1, 4))
 
