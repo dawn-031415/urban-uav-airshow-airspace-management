@@ -81,6 +81,16 @@ class FlightApplicationSerializer(serializers.ModelSerializer):
     # 12-04 自检提示：读既有 route/precheck 快照计算，不重跑规则、不改判定
     deadline_hint = serializers.SerializerMethodField()
     jurisdiction_hint = serializers.SerializerMethodField()
+    # P07 补齐：selfcheck_warnings 另三条文案的 API 出口（FR-035/040）
+    declaration_hint = serializers.SerializerMethodField()
+    ground_safety_hint = serializers.SerializerMethodField()
+    attachment_hint = serializers.SerializerMethodField()
+
+    # 申报要素文本字段（K-23 自检清单）；ground_safety_confirmed 走独立出口
+    DECLARATION_FIELDS = (
+        "takeoff_site", "comm_contact", "freq_band",
+        "surveillance", "emergency_plan", "special_support",
+    )
 
     class Meta:
         model = FlightApplication
@@ -103,6 +113,7 @@ class FlightApplicationSerializer(serializers.ModelSerializer):
             "takeoff_site", "comm_contact", "freq_band", "surveillance",
             "emergency_plan", "special_support", "ground_safety_confirmed",
             "deadline_hint", "jurisdiction_hint",
+            "declaration_hint", "ground_safety_hint", "attachment_hint",
             "status", "status_display", "conflict_level", "conflict_snapshot",
             "risk_score", "risk_level", "risk_level_display", "risk_factors",
             "submitted_at", "decided_at", "created_at", "updated_at",
@@ -159,6 +170,42 @@ class FlightApplicationSerializer(serializers.ModelSerializer):
             "path_name": path_name,
             "sla_working_days": route.get("slaWorkingDays"),
         }
+
+    # ---- P07：selfcheck_warnings 另三条文案的 API 出口（FR-035/040）----
+    # 只从实例现有字段/关联只读推导，不重跑规则、不写库、不产生 BLOCK。
+    #文案逐字取自 rules.selfcheck_warnings()，避免与 C 会签表漂移。
+    @staticmethod
+    def _warn_or_info(condition, flag_key, message, **extra):
+        from compliance.rules import selfcheck_warnings
+        warnings = selfcheck_warnings(**{flag_key: bool(condition)})
+        if warnings:
+            w = warnings[0]
+            return {"code": w["code"], "level": w["level"],
+                    "message": w["message"], **extra}
+        return {"code": None, "level": "INFO", "message": message, **extra}
+
+    def get_declaration_hint(self, obj):
+        """申报要素缺项自检（FR-035）：六项选填要素有空即提示，不阻断。"""
+        missing = [f for f in self.DECLARATION_FIELDS
+                   if not str(getattr(obj, f, "") or "").strip()]
+        return self._warn_or_info(
+            bool(missing), "missing_fields",
+            "申报要素已填写完整", missing_fields=missing,
+            filled_count=len(self.DECLARATION_FIELDS) - len(missing))
+
+    def get_ground_safety_hint(self, obj):
+        """地面安全自检（FR-040）：未勾选确认即提示，勾选不改预审结论。"""
+        confirmed = bool(getattr(obj, "ground_safety_confirmed", False))
+        return self._warn_or_info(
+            not confirmed, "ground_safety_unconfirmed",
+            "地面安全事项已确认", confirmed=confirmed)
+
+    def get_attachment_hint(self, obj):
+        """附件留档提示（FR-035/036）：有附件时提示仅留档、不参与预审。"""
+        count = obj.attachments.count() if obj.pk else 0
+        return self._warn_or_info(
+            count > 0, "attachment_uploaded",
+            "暂无上传附件，无需留档提示", attachment_count=count)
 
     def _effective(self, attrs, key):
         """局部更新时，未提交的字段回退到实例上的原值。"""
