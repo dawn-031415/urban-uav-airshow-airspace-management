@@ -1333,3 +1333,173 @@ class DeclarationFieldsAndCredentialsTests(APITestCase):
         from applications.models import CredentialInfo
         self.assertEqual(
             CredentialInfo.objects.get(pk=resp.data["id"]).owner_id, self.user.pk)
+
+
+class WarnApiExitTests(APITestCase):
+    """P07（FR-035/040）：selfcheck_warnings 三条文案的 API 出口。
+
+    验收命令：
+        docker compose exec backend python manage.py test \
+            applications.tests.WarnApiExitTests -v 2
+    断言语气全部为 WARN / INFO，不产生 BLOCK；文案逐字取自 rules.selfcheck_warnings()。
+    """
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(
+            username="warn_exit_user", password="app123456", real_name="WARN出口用户",
+            role=User.Role.APPLICANT, phone="13200000001")
+
+    def setUp(self):
+        self._media = tempfile.mkdtemp(prefix="warn-exit-")
+        self.client.force_authenticate(self.user)
+
+    def tearDown(self):
+        shutil.rmtree(self._media, ignore_errors=True)
+
+    def _payload(self, **overrides):
+        now = timezone.now() + timedelta(days=3)
+        payload = {
+            "title": "WARN 出口测试",
+            "flight_area": _geojson_box(BASE_LON, BASE_LAT, 0.001),
+            "start_time": now.isoformat(),
+            "end_time": (now + timedelta(hours=1)).isoformat(),
+            "max_altitude_m": 100, "drone_total": 1,
+            "drones": [{"model_name": "M300", "quantity": 1,
+                        "operator_name": "操作员"}],
+        }
+        payload.update(overrides)
+        return payload
+
+    def _create(self, **overrides):
+        resp = self.client.post("/api/applications/", self._payload(**overrides),
+                                format="json")
+        self.assertEqual(resp.status_code, 201, resp.data)
+        return FlightApplication.objects.get(pk=resp.data["id"])
+
+    def _detail(self, app):
+        resp = self.client.get(f"/api/applications/{app.pk}/")
+        self.assertEqual(resp.status_code, 200, resp.data)
+        return resp.data
+
+    def _attach(self, app, name="plan.pdf"):
+        with override_settings(MEDIA_ROOT=self._media):
+            return Attachment.objects.create(
+                application=app, uploader=self.user,
+                category=Attachment.Category.PLAN,
+                file=SimpleUploadedFile(name, b"%PDF-1.4 x",
+                                        content_type="application/pdf"),
+                original_name=name, size_bytes=10,
+                mime_type="application/pdf", sha256="b" * 64)
+
+    # ---------- 出口存在性 ----------
+
+    def test_three_hints_exist_in_detail_response(self):
+        app = self._create()
+        data = self._detail(app)
+        for key in ("declaration_hint", "ground_safety_hint", "attachment_hint"):
+            self.assertIn(key, data, key)
+            self.assertIn("level", data[key])
+            self.assertIn("message", data[key])
+
+    # ---------- 申报要素缺项（FR-035） ----------
+
+    def test_declaration_hint_warn_when_missing(self):
+        app = self._create()  # 六项选填要素全空
+        hint = self._detail(app)["declaration_hint"]
+        self.assertEqual(hint["level"], "WARN")
+        self.assertEqual(hint["code"], "DECLARATION_INCOMPLETE")
+        self.assertEqual(
+            hint["message"], "申报要素尚有缺项，建议补全后再提交；本提示不影响提交。")
+        self.assertEqual(len(hint["missing_fields"]), 6)
+        self.assertEqual(hint["filled_count"], 0)
+
+    def test_declaration_hint_info_when_all_filled(self):
+        app = self._create(
+            takeoff_site="滨江起降点", comm_contact="13800000000",
+            freq_band="2400-2483MHz", surveillance="雷达监视",
+            emergency_plan="备降方案A", special_support="夜间照明")
+        hint = self._detail(app)["declaration_hint"]
+        self.assertEqual(hint["level"], "INFO")
+        self.assertIsNone(hint["code"])
+        self.assertEqual(hint["missing_fields"], [])
+        self.assertEqual(hint["filled_count"], 6)
+
+    def test_declaration_hint_partial_missing(self):
+        app = self._create(takeoff_site="滨江起降点", comm_contact="13800000000")
+        hint = self._detail(app)["declaration_hint"]
+        self.assertEqual(hint["level"], "WARN")
+        self.assertEqual(hint["filled_count"], 2)
+        self.assertEqual(len(hint["missing_fields"]), 4)
+        self.assertNotIn("takeoff_site", hint["missing_fields"])
+
+    # ---------- 地面安全（FR-040） ----------
+
+    def test_ground_safety_hint_warn_when_unconfirmed(self):
+        app = self._create()
+        hint = self._detail(app)["ground_safety_hint"]
+        self.assertEqual(hint["level"], "WARN")
+        self.assertEqual(hint["code"], "GROUND_SAFETY_UNCONFIRMED")
+        self.assertEqual(
+            hint["message"], "地面安全事项尚未确认，请线下核实；本提示不影响提交。")
+        self.assertFalse(hint["confirmed"])
+
+    def test_ground_safety_hint_info_when_confirmed(self):
+        app = self._create(ground_safety_confirmed=True)
+        hint = self._detail(app)["ground_safety_hint"]
+        self.assertEqual(hint["level"], "INFO")
+        self.assertTrue(hint["confirmed"])
+        self.assertIsNone(hint["code"])
+
+    # ---------- 附件留档 ----------
+
+    def test_attachment_hint_info_when_no_attachment(self):
+        app = self._create()
+        hint = self._detail(app)["attachment_hint"]
+        self.assertEqual(hint["level"], "INFO")
+        self.assertEqual(hint["attachment_count"], 0)
+
+    def test_attachment_hint_warn_when_uploaded(self):
+        app = self._create()
+        self._attach(app)
+        hint = self._detail(app)["attachment_hint"]
+        self.assertEqual(hint["level"], "WARN")
+        self.assertEqual(hint["code"], "ATTACHMENT_ARCHIVED")
+        self.assertEqual(
+            hint["message"],
+            "上传文件仅作留档，不参与预审；如仍需 M02/M03，请通过材料清单提交。")
+        self.assertEqual(hint["attachment_count"], 1)
+
+    # ---------- 红线与共存 ----------
+
+    def test_no_block_level_anywhere(self):
+        app = self._create()
+        self._attach(app)
+        data = self._detail(app)
+        for key in ("declaration_hint", "ground_safety_hint", "attachment_hint",
+                    "deadline_hint", "jurisdiction_hint"):
+            self.assertNotEqual(data[key]["level"], "BLOCK", key)
+
+    def test_three_hints_coexist_with_existing_hints(self):
+        app = self._create()
+        data = self._detail(app)
+        # 既有两条出口仍在，新增三条不覆盖
+        for key in ("deadline_hint", "jurisdiction_hint",
+                    "declaration_hint", "ground_safety_hint", "attachment_hint"):
+            self.assertIn(key, data)
+
+    def test_messages_verbatim_match_rules_source(self):
+        from compliance.rules import selfcheck_warnings
+        app = self._create()
+        self._attach(app)
+        data = self._detail(app)
+        # 三条文案逐字取自 rules 源，不做二次改写
+        self.assertEqual(
+            data["declaration_hint"]["message"],
+            selfcheck_warnings(missing_fields=True)[0]["message"])
+        self.assertEqual(
+            data["ground_safety_hint"]["message"],
+            selfcheck_warnings(ground_safety_unconfirmed=True)[0]["message"])
+        self.assertEqual(
+            data["attachment_hint"]["message"],
+            selfcheck_warnings(attachment_uploaded=True)[0]["message"])
