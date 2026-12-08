@@ -2,7 +2,7 @@
 
 - 报告编号：DAS-DEV-007（内部执行版，不替换 11 份交付文档中的 `07_测试报告.docx`）
 - 起草人：A 队长；模板建立：2026-11-28；**正式全量回归执行：2026-11-28**
-- 状态：✅ **正式执行完成，14 条命令全绿（最新 407/407，2026-12-08 B 侧后端合入后实测），G5 判据满足**
+- 状态：✅ **正式执行完成，14 条命令全绿（最新 418/418，2026-12-08 P07 WARN 出口合入后实测），G5 判据满足**
 - 依据：README「验收命令」13 条；任务卡第 5.1 节「全量 12 条门禁」（条数口径差异见下）
 
 > 本报告为 T-A09 产出物，G3 阶段已回填实测基线，G5 正式执行后填入「最终执行结果」与签署。
@@ -245,3 +245,17 @@ API 流式下载、提交、管理员队列与批复、备案编号、审核记�
 - **FR 状态变更**：FR-028/029/031/032/034/037/038/039 共 8 条转「已覆盖」（后端落点 + 46 项新增测试），追踪统计 37 / 3；契约升 V1.5（主表 23 条、映射 41 行）。
 - **A 复核发现（3 条待补，不得标已覆盖）**：`selfcheck_warnings()` 的 `missing_fields` / `ground_safety_unconfirmed` / `attachment_uploaded` 三条仅在 `rules.py` 定义 + 单测直调，未接入 Serializer 计算字段或任何 API 出口 → FR-035（申报要素自检清单）、FR-040（地面安全自检提示）缺「可执行验收命令」判据；FR-036（材料清单对照表）前端无落点。需 B 补 WARN 出口、D 补前端自检区后再核销。
 - **红线复核**：`git diff main...feature/cxl-b-backend -- backend/compliance/rules.py` 仅追加 `selfcheck_warnings()` 纯文案函数；75/55/30、maxFormationCount=1500、ATTACHMENT_TO_MATERIAL 零改动；所有 WARN 不进 BLOCK 分支。
+
+### 13.3 2026-12-08 P07 WARN 出口合入后的全量复跑
+
+- **合入内容**：`feature/b-warn-api-exit`（1 提交、4 文件 / +338）以 `--no-ff` 合入 main，基于 e999012，零冲突；`git diff e999012..HEAD -- backend/compliance/rules.py` 输出为空。
+- **落地功能**：申请详情新增 `declaration_hint` / `ground_safety_hint` / `attachment_hint` 三个只读 `SerializerMethodField`，把 `selfcheck_warnings()` 的 `missing_fields` / `ground_safety_unconfirmed` / `attachment_uploaded` 三条文案接入 API（+47 行）；未触发返回 `level=INFO` / `code=null` + 中性文案；全部 WARN/INFO 不产 BLOCK；文案逐字取自规则真源，不改写、不写库、不重跑规则。
+- **核销命令（A 实测）**：`docker compose exec -T backend python manage.py test applications.tests.WarnApiExitTests -v 1` → **11/11 OK**。
+- **门禁实测（A 按固定顺序全量复跑，全绿）**：
+  - 后端 B1 `test accounts compliance applications` **157/157**（基线 146 + P07 的 11）；B2 `verify_demo` **14/14**；B3 `verify_api` **20/20**；B4 `verify_reference` **43/43**（合计 **234/234**）。
+  - 前端 F1 `npm test` **64/64**；F3 `verify:closure` **32/32**；F4 `verify:ui` **18/18**；F5 `verify:flow` **20/20**；F6 `verify:boot` **8/8**；F7 `verify:console` **20/20**（截图关闭）；F8 `verify:portals` **10/10**；F9 `verify:approval` **6/6**；F10 `verify:live-check` **6/6**（合计 **184/184**）；F2 `npm run build` 双入口成功。
+  - 14 条门禁实测 **418/418**（后端 234 + 前端 184）；补充回归 F11 `verify:precheck-form` **8/8**，不入门禁。
+- **清理**：F9 生成的申请 #395 已硬删除；库内保留 4 个演示账号与 #330 / #331 两份历史演示申请（按日期隔离）；清理后复测 B2 14/14、B3 20/20。
+- **FR 状态变更**：FR-035（申报要素自检清单）、FR-040（地面安全自检提示）由「待补」转「已覆盖」（代码落点 + 11 项可执行验收命令），追踪统计 37/3 → **39/1**；唯一待补 FR-036（材料清单可视化对照表）为纯前端、属 D。
+- **红线复核**：`rules.py` 零 diff；75/55/30、maxFormationCount=1500、ATTACHMENT_TO_MATERIAL 零改动；三条新 WARN 不进 BLOCK 分支，附件仍只留档、勾选地面安全不进规则入参。
+- **D 联调口径**：前端自检区直接读申请详情三个新字段渲染，不复制文案；附件上传不改变预审结论展示；FR-036 对照表另做。

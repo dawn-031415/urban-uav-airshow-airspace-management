@@ -150,6 +150,7 @@
 | **V1.2 → V1.3（2026-12-02，待实施）** | 补 §6.2.5 FR-031 多机型动态行（默认 1 行 / 上限 10 行 / 每行机型·架数·操作员·执照编号 / `drone_total` 手填且与行合计一致，前后端校验）与 FR-032 草稿附件（先存草稿再上传、`pilot_license`/`uav_license` 选填仅留档、不映射 M 编码、不参与预审）；**不新增端点** |
 | **V1.3 → V1.4（2026-12-04，待实施）** | 定位改为主办方申报辅助工具；补 §6.2.6 自检 WARN 边界与申报包口径；新增 `GET /api/applications/{id}/export-package/` **规划端点**（PDF + 附件目录，附件仍走既有着录接口）；角色与 7 态状态机不变，只改展示文案；附件目录复用既有下载接口；B 尚未实现，端点未进 `urls.py`，详见 §7 |
 | **V1.4 → V1.5（2026-12-08，B 已合入）** | B 侧 `feature/cxl-b-backend` 合入 main，原 §7 规划端点落地：主表 20→23 条（R21/R22 审核员管理、R23 常用证件 router），映射 35→41 行（E36~E41）；R11 增加 `cancel-hard` / `export-package` 两个 `@action` 子动作；新增 `pilot_license`/`uav_license` 附件类别、7 个申报要素选填字段与 `deadline_hint`/`jurisdiction_hint` 计算字段（迁移 0006/0007）；`reportlab>=4.2,<5` 入 requirements。**WARN 缺口**：`selfcheck_warnings()` 的 `missing_fields`/`ground_safety_unconfirmed`/`attachment_uploaded` 三条仅函数定义 + 单测直调，未接入任何 API 出口，FR-035/040 仍标待补；判定真源 `rules.py` 既有分支与 75/55/30 / maxFormationCount=1500 零改动 |
+| **V1.5 P07 补齐（2026-12-08 晚，B 已合入）** | B 侧 `feature/b-warn-api-exit` 合入 main：申请详情新增 `declaration_hint`/`ground_safety_hint`/`attachment_hint` 三个只读计算字段，把上述三条 WARN 接入 API（11 项测试，文案逐字取自 `rules.selfcheck_warnings()`，WARN/INFO 不产 BLOCK，`rules.py` 零 diff）。非新端点，主表 23 条 / 映射 41 行不变；FR-035/040 转已覆盖，仅 FR-036 前端对照表待 D。门禁 407/407 → **418/418**（后端 223→234） |
 
 ---
 
@@ -281,7 +282,9 @@
 - **材料清单联动**：只做可视化对照；上传附件或勾选「已线下确认」不得改变既有预审结论，也不得将附件展示为「材料已核验」。
 - **证件复用**：轻量「常用证件信息」表（证号 / 有效期 / 归属对象 / 备注），申请填报时可引用并回填文本；不做完整资质台账、不做绑定校验、到期不阻断提交。
 - **申报包**：采用「PDF + 附件目录」，不打包 ZIP。PDF 含辅助工具声明、申请信息、自检结果、材料清单、附件索引（文件名 + SHA-256），页脚须含「辅助工具，不产生行政许可」；附件文件仍走既有下载端点，前端展示附件目录表。新增端点见 §7.P01。
-- **2026-12-08 落地状态（B 侧 V1.5）**：`export-package/` 已返回 PDF（5 项测试）；申报要素 7 字段、`pilot_license`/`uav_license` 附件类别、证件 CRUD owner 隔离、`deadline_hint`/`jurisdiction_hint` 计算字段均已落地（迁移 0006/0007，9 项测试）。**未闭合**：`selfcheck_warnings()` 另三条文案（缺项 / 地面安全 / 附件留档）无 API 出口、无前端自检区，FR-035/036/040 仍待补；PDF 页脚按 C 定稿逐字执行，D 前端下载按钮待联调。
+- **2026-12-08 落地状态（B 侧 V1.5）**：`export-package/` 已返回 PDF（5 项测试）；申报要素 7 字段、`pilot_license`/`uav_license` 附件类别、证件 CRUD owner 隔离、`deadline_hint`/`jurisdiction_hint` 计算字段均已落地（迁移 0006/0007，9 项测试）。
+- **2026-12-08 晚 P07 补齐**：申请详情 `GET /api/applications/{id}/` 新增 `declaration_hint` / `ground_safety_hint` / `attachment_hint` 三个只读计算字段，把 `selfcheck_warnings()` 的 `missing_fields` / `ground_safety_unconfirmed` / `attachment_uploaded` 三条文案接入 API 出口（11 项测试，文案逐字取自规则真源、WARN/INFO 不产 BLOCK、`rules.py` 零 diff）。FR-035/040 据此转「已覆盖」。主表 23 条 / 映射 41 行不变（既有端点出参字段扩展，非新端点）。
+- **仍未闭合**：FR-036 前端材料清单可视化对照表属 D；D 前端自检区应直接读上述字段渲染，不复制文案；PDF 页脚按 C 定稿逐字执行，D 前端下载按钮待联调。
 
 ### 6.3 状态机与权限口径（7 状态 / 9 条 ALLOWED）
 
@@ -315,15 +318,15 @@
 | 状态机口径 | 7 状态/9 条，与 `transition.py` 及 A 分支 `a0976dc` 一致 |
 | 方法登记差异 | R13/R14/R16 三处已更正，详见第 4 节 |
 | 版本 | V1.5；主表 **23 条** / 映射 **41 行**（`urls.py` 实测，B 侧已合入）；§7 为历史冻结口径与缺口追踪 |
-| V1.2~V1.5 端点落地 | 原 §7 六项规划口径中，cancel-hard、reviewers 三组、export-package、`drone_total` 校验均已实现并迁入主表（R11 子动作 / R21~R23 / E36~E41）；WARN 三条文案未接 API 出口，见 §7 缺口 |
-| 12-04 定位与 WARN 边界 | §6.2.6 已冻结；`rules.py` 既有分支与 75/55/30 / maxFormationCount=1500 阈值零改动（git diff 仅追加 `selfcheck_warnings()` 纯文案函数）；实际接入 API 的 WARN 仅 `deadline_hint` / `jurisdiction_hint` 两条 |
+| V1.2~V1.5 端点落地 | 原 §7 六项规划口径中，cancel-hard、reviewers 三组、export-package、`drone_total` 校验均已实现并迁入主表（R11 子动作 / R21~R23 / E36~E41）；P07 WARN 三条经 B 侧 `feature/b-warn-api-exit` 补齐为申请详情出参字段（非新端点，主表行数不变），见 §7 P07 |
+| 12-04 定位与 WARN 边界 | §6.2.6 已冻结；`rules.py` 既有分支与 75/55/30 / maxFormationCount=1500 阈值零改动（git diff 仅追加 `selfcheck_warnings()` 纯文案函数）；5 条 WARN 现全部接入申请详情只读计算字段（P07 + 既有两条），全部 WARN/INFO 不产 BLOCK |
 
 ---
 
 ## 7. 规划端点落地追踪（V1.2~V1.4 冻结口径 · V1.5 迁移状态）
 
 > 本节保留 V1.2~V1.4 的冻结字段口径作为历史追踪。B 侧 `feature/cxl-b-backend` 已实现 P01~P06 的代码落点并合入 main，A 已在 V1.5 将它们迁入第 1/2 节主表（23 条 / 41 行）。
-> **唯一未闭合项**：§6.2.6 的 5 条 WARN 文案中，仅 `deadline_near` / `path_name` 两条通过计算字段 `deadline_hint` / `jurisdiction_hint` 接入申请详情 API；`missing_fields` / `ground_safety_unconfirmed` / `attachment_uploaded` 三条仍停留在函数定义与单测直调，没有 API 出口，FR-035/040 因此保持「待补」。
+> **WARN 出口状态（2026-12-08 晚已闭合）**：§6.2.6 的 5 条 WARN 文案现全部接入申请详情 `GET /api/applications/{id}/` 的只读计算字段——`deadline_near` / `path_name` → `deadline_hint` / `jurisdiction_hint`；`missing_fields` / `ground_safety_unconfirmed` / `attachment_uploaded` → `declaration_hint` / `ground_safety_hint` / `attachment_hint`（B 侧 P07，11 项测试）。`rules.py` 既有判定分支与阈值零 diff，全部 WARN/INFO 不产 BLOCK。前端自检区展示仍属 D；FR-036 材料清单对照表是唯一未闭合 FR。
 
 | # | Method / Path | 规划权限 | 入参 | 成功出参 | 错误码 | V1.5 状态 |
 |---|---|---|---|---|---|---|
@@ -333,7 +336,7 @@
 | P04 | `POST /api/auth/reviewers/` | 管理员 | `username` / `password` / `real_name`（最小字段） | `id` / `username` / `real_name` / `role=reviewer` / `is_active=true` / `registration_status=approved` | 400 / 401 / 403 | ✅ 已落地 → R21 / E38 |
 | P05 | `POST /api/auth/reviewers/{id}/activate/`、`POST /api/auth/reviewers/{id}/deactivate/` | 管理员 | 无 | `detail` / `id` / `is_active` | 401 / 403 / 404 | ✅ 已落地 → R22 / E39（实际 URL 为 `{id}/{action}/`） |
 | P06 | `drone_total` 一致性校验（复用既有申请端点，非新端点） | 申请者/管理员 | `drone_total` 与 `drones[].quantity` | 不一致 400；一致则正常保存/提交 | 400 / 401 / 403 / 409 | ✅ 已落地 → R11 serializer（6 项测试） |
-| P07 | WARN 文案三条（缺项 / 地面安全 / 附件留档） | — | `selfcheck_warnings()` 参数 | 仅函数定义 + 单测直调 | — | ⚠️ **未接 API 出口**：FR-035/040 待补，需 D 前端自检区与 B Serializer 字段补齐 |
+| P07 | WARN 文案三条（缺项 / 地面安全 / 附件留档） | 申请详情读取者（本人/审核员/管理员，随既有详情端点权限） | 无（只读实例推导） | `declaration_hint` / `ground_safety_hint` / `attachment_hint`，每条 `{code, level, message, ...extra}`；未触发时 `level=INFO` / `code=null` + 中性文案；全部 WARN/INFO 不产 BLOCK | 随既有详情端点 400/401/403/404 | ✅ 已落地（非新端点，为 R11 详情出参字段扩展）：Serializer 三个 `SerializerMethodField`（+47 行），11 项测试，`rules.py` 零 diff → FR-035/040 转已覆盖；D 前端自检区待联调 |
 
 **P02 留痕与通知约束**：硬删除前写独立 `audit.OperationLog`（`action=application.cancel_hard`，`detail` 含 `cancel_reason` / `status_before` / `application_no` / `title` / `attachments[{id,original_name,sha256}]` / `operator_role` / `operator_username`，actor `SET_NULL`）；本人取消通知全体管理员与审核人员，管理员代取消通知申请者本人 + 全体管理员，level=WARN；全程 `transaction.atomic()` + advisory lock；既有 `/cancel/` 软撤销保留并存，按钮分别标注「撤销申请」与「取消申请（删除）」。
 
