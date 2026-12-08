@@ -10,6 +10,7 @@ from dataclasses import asdict
 from django.conf import settings
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import connection, transaction
+from django.utils import timezone
 from django.http import FileResponse
 from django.shortcuts import get_object_or_404
 from rest_framework import status, viewsets
@@ -301,6 +302,120 @@ class FlightApplicationViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=["post"], url_path="cancel")
     def cancel(self, request, pk=None):
         return self._owner_action(request, pk, "cancel")
+
+    @action(detail=True, methods=["post"], url_path="cancel-hard")
+    def cancel_hard(self, request, pk=None):
+        """POST /api/applications/{id}/cancel-hard/ —— 硬删除取消（K-01~K-06）。
+
+        已上交申请（含 approved）可取消，draft 不可。取消采用物理删除申请单
+        及其附件记录 / 审核记录 / 物理文件，先写独立 OperationLog，再发站内
+        通知；全程事务 + advisory lock，避免与提交 / 审核并发交叉。
+        不走 transition()，因为记录被物理删除、不存在目标状态。
+        """
+        # 不用 self.get_object()：其 queryset 会把他人申请过滤成 404，
+        # 而本接口要求非本人 / 非管理员明确返回 403。
+        application = get_object_or_404(FlightApplication, pk=pk)
+        user = request.user
+        is_admin = getattr(user, "is_admin", False)
+        if application.applicant_id != user.pk and not is_admin:
+            raise PermissionDenied("只能取消本人创建的申请")
+
+        cancel_reason = str(request.data.get("cancel_reason") or "").strip()
+        if not cancel_reason:
+            raise ValidationError({"cancel_reason": "取消原因必填"})
+        if len(cancel_reason) > 200:
+            raise ValidationError({"cancel_reason": "取消原因不得超过 200 字"})
+
+        cancellable = {
+            FlightApplication.Status.SUBMITTED,
+            FlightApplication.Status.APPROVED,
+            FlightApplication.Status.REJECTED,
+            FlightApplication.Status.RETURNED,
+            FlightApplication.Status.EXPIRED,
+        }
+        if application.status == FlightApplication.Status.DRAFT:
+            raise ValidationError({"detail": "草稿请直接删除，无需取消"})
+        if application.status not in cancellable:
+            raise InvalidState("当前状态不允许取消")
+
+        applicant = application.applicant
+        with transaction.atomic():
+            _advisory_lock(LOCK_APPLICATION + application.pk)
+            application = (FlightApplication.objects
+                           .select_for_update()
+                           .get(pk=application.pk))
+            if application.status not in cancellable:
+                raise InvalidState("申请状态已变更，请刷新后重试")
+
+            status_before = application.status
+            application_no = application.application_no
+            title = application.title
+            # 删除物理文件前先留存 SHA-256 与文件名（删库后无法再读）
+            attachments = list(application.attachments.all())
+            attachment_detail = [
+                {"id": a.pk, "original_name": a.original_name,
+                 "sha256": a.sha256}
+                for a in attachments
+            ]
+            # 独立审计：显式传 target_type / target_id，避免 target 实例被级联影响。
+            # OperationLog.actor 为 SET_NULL，账号删除后日志仍保留。
+            log_action(
+                action="application.cancel_hard", actor=user,
+                target_type="applications.flightapplication",
+                target_id=str(application.pk), request=request,
+                detail={
+                    "cancel_reason": cancel_reason,
+                    "status_before": status_before,
+                    "application_no": application_no,
+                    "title": title,
+                    "attachments": attachment_detail,
+                    "operator_role": user.role,
+                    "operator_username": user.username,
+                },
+            )
+            # 物理文件先删（save=False 避免再次写库），再级联删除记录。
+            for attachment in attachments:
+                try:
+                    attachment.file.delete(save=False)
+                except (OSError, ValueError):
+                    pass
+            # CASCADE 连带删除 Attachment / ReviewRecord / DroneInfo；
+            # OperationLog 无 FK 指向申请，不受影响。
+            application.delete()
+
+        self._notify_cancel(title, application_no, cancel_reason,
+                            applicant, user, is_admin)
+        return Response({
+            "detail": "申请已取消并删除",
+            "id": int(pk),
+            "application_no": application_no,
+            "status_before": status_before,
+            "cancelled_at": timezone.now().isoformat(),
+        })
+
+    @staticmethod
+    def _notify_cancel(title, application_no, cancel_reason,
+                       applicant, operator, is_admin):
+        from compliance.models import Notification, notify
+        from accounts.models import User
+
+        notice_title = f"申请「{title}」已取消（{application_no}）"
+        notice_body = (f"申报编号 {application_no or '草稿'}，取消原因：{cancel_reason}；"
+                       f"操作人：{operator.real_name or operator.username}")
+        if is_admin:
+            # 管理员代取消 → 通知申请者本人 + 全体管理员
+            recipients = [applicant] if applicant else []
+            recipients += list(User.objects.filter(
+                is_active=True,
+                role=User.Role.ADMIN).exclude(pk=operator.pk))
+        else:
+            # 本人取消 → 通知全体管理员与审核人员
+            recipients = list(User.objects.filter(
+                is_active=True,
+                role__in=[User.Role.ADMIN, User.Role.REVIEWER]))
+        for recipient in recipients:
+            notify(recipient, notice_title, notice_body,
+                   level=Notification.Level.WARN)
 
     @action(detail=True, methods=["post"], url_path="revise")
     def revise(self, request, pk=None):

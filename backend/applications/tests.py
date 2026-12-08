@@ -3,6 +3,9 @@
 运行：
     python manage.py test applications -v 2
 """
+import os
+import shutil
+import tempfile
 from datetime import timedelta
 
 from django.contrib.gis.geos import MultiPolygon, Polygon
@@ -702,3 +705,240 @@ class AttachmentDownloadTests(APITestCase):
         resp = self.client.get(f"/api/applications/{pk}/attachments/{aid}/download/")
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp["X-File-Sha256"], sha)
+
+
+class CancelHardTests(APITestCase):
+    """K-01~K-06：硬删除取消接口 cancel-hard。
+
+    测试自建申请 / 附件 / 审核记录，测后由 Django TestCase 事务回滚 + 临时
+    MEDIA_ROOT 清理，不依赖 F9 残留申请，不污染 verify_demo / verify_api。
+    """
+    @classmethod
+    def setUpTestData(cls):
+        cls.applicant = User.objects.create_user(
+            username="ch_applicant", password="app123456",
+            real_name="取消申请者", role=User.Role.APPLICANT,
+            phone="13700000001")
+        cls.other = User.objects.create_user(
+            username="ch_other", password="app123456",
+            real_name="他人申请者", role=User.Role.APPLICANT,
+            phone="13700000002")
+        cls.reviewer = User.objects.create_user(
+            username="ch_reviewer", password="rev123456",
+            real_name="取消审核员", role=User.Role.REVIEWER,
+            phone="13700000003")
+        cls.admin = User.objects.create_user(
+            username="ch_admin", password="adm123456",
+            real_name="取消管理员", role=User.Role.ADMIN,
+            phone="13700000004", is_staff=True, is_superuser=True)
+
+    def setUp(self):
+        self._media = tempfile.mkdtemp(prefix="cancel-hard-")
+
+    def tearDown(self):
+        shutil.rmtree(self._media, ignore_errors=True)
+
+    def _auth(self, username, password=None):
+        self.client.force_authenticate(User.objects.get(username=username))
+
+    def _payload(self, **overrides):
+        now = timezone.now() + timedelta(days=5)
+        payload = {
+            "title": "硬删除取消测试",
+            "flight_area": _geojson_box(BASE_LON, BASE_LAT, 0.001),
+            "start_time": now.isoformat(),
+            "end_time": (now + timedelta(hours=1)).isoformat(),
+            "max_altitude_m": 80,
+            "drone_total": 2,
+            "drones": [{"model_name": "M300", "quantity": 2,
+                        "operator_name": "操作员"}],
+        }
+        payload.update(overrides)
+        return payload
+
+    def _create(self, status="draft"):
+        # 建数据时以申请人身份；后续测试各自 _auth 切换调用者
+        self.client.force_authenticate(self.applicant)
+        resp = self.client.post("/api/applications/", self._payload(),
+                                format="json")
+        self.assertEqual(resp.status_code, 201, resp.data)
+        app = FlightApplication.objects.get(pk=resp.data["id"])
+        if status != "draft":
+            app.status = status
+            app.application_no = f"FA-TEST-{app.pk:04d}"
+            app.save(update_fields=["status", "application_no"])
+        return app
+
+    def _attach(self, app, name="plan.pdf"):
+        with override_settings(MEDIA_ROOT=self._media):
+            return Attachment.objects.create(
+                application=app, uploader=self.applicant,
+                category=Attachment.Category.PLAN,
+                file=SimpleUploadedFile(name, b"%PDF-1.4 test",
+                                        content_type="application/pdf"),
+                original_name=name, size_bytes=13,
+                mime_type="application/pdf", sha256="a" * 64)
+
+    def _cancel(self, app, reason="时间冲突，主动取消", user=None):
+        with override_settings(MEDIA_ROOT=self._media):
+            if user:
+                self.client.force_authenticate(user)
+            return self.client.post(
+                f"/api/applications/{app.pk}/cancel-hard/",
+                {"cancel_reason": reason}, format="json")
+
+    # ---------- 权限与入参 ----------
+
+    def test_unauthenticated_401(self):
+        app = self._create("submitted")
+        self.client.force_authenticate(user=None)
+        resp = self.client.post(
+            f"/api/applications/{app.pk}/cancel-hard/",
+            {"cancel_reason": "x"}, format="json")
+        self.assertEqual(resp.status_code, 401)
+
+    def test_missing_reason_400(self):
+        app = self._create("submitted")
+        self._auth("ch_applicant", "app123456")
+        resp = self.client.post(
+            f"/api/applications/{app.pk}/cancel-hard/", {}, format="json")
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("cancel_reason", resp.data)
+
+    def test_blank_reason_400(self):
+        app = self._create("submitted")
+        self._auth("ch_applicant", "app123456")
+        resp = self.client.post(
+            f"/api/applications/{app.pk}/cancel-hard/",
+            {"cancel_reason": "   "}, format="json")
+        self.assertEqual(resp.status_code, 400)
+
+    def test_draft_400(self):
+        app = self._create("draft")
+        self._auth("ch_applicant", "app123456")
+        resp = self._cancel(app)
+        self.assertEqual(resp.status_code, 400)
+        self.assertTrue(FlightApplication.objects.filter(pk=app.pk).exists())
+
+    def test_foreign_application_403(self):
+        app = self._create("submitted")
+        self._auth("ch_other", "app123456")
+        resp = self._cancel(app)
+        self.assertEqual(resp.status_code, 403)
+
+    def test_reviewer_403(self):
+        app = self._create("submitted")
+        self._auth("ch_reviewer", "rev123456")
+        resp = self._cancel(app)
+        self.assertEqual(resp.status_code, 403)
+
+    def test_nonexistent_404(self):
+        self._auth("ch_applicant", "app123456")
+        resp = self.client.post("/api/applications/999999/cancel-hard/",
+                                {"cancel_reason": "x"}, format="json")
+        self.assertEqual(resp.status_code, 404)
+
+    # ---------- 五态可取消 ----------
+
+    def test_five_states_can_cancel_hard(self):
+        for state in ("submitted", "approved", "rejected",
+                      "returned", "expired"):
+            with self.subTest(state=state):
+                app = self._create(state)
+                self._auth("ch_applicant", "app123456")
+                resp = self._cancel(app)
+                self.assertEqual(resp.status_code, 200, resp.data)
+                self.assertFalse(
+                    FlightApplication.objects.filter(pk=app.pk).exists())
+
+    # ---------- 删除与留痕 ----------
+
+    def test_deletes_application_attachment_review_and_file(self):
+        with override_settings(MEDIA_ROOT=self._media):
+            app = self._create("submitted")
+            att = self._attach(app)
+            file_path = att.file.path
+            self.assertTrue(os.path.exists(file_path))
+            # 造一条 ReviewRecord
+            ReviewRecord.objects.create(
+                application=app, reviewer=self.reviewer,
+                action=ReviewRecord.Action.APPROVE, opinion="同意",
+                status_before="submitted", status_after="approved")
+            self._auth("ch_applicant", "app123456")
+            resp = self._cancel(app)
+            self.assertEqual(resp.status_code, 200, resp.data)
+            self.assertFalse(FlightApplication.objects.filter(pk=app.pk).exists())
+            self.assertFalse(Attachment.objects.filter(application_id=app.pk).exists())
+            self.assertFalse(ReviewRecord.objects.filter(application_id=app.pk).exists())
+            self.assertFalse(os.path.exists(file_path))
+
+    def test_operation_log_persists_with_detail(self):
+        from audit.models import OperationLog
+        app = self._create("approved")
+        att = self._attach(app)
+        self._auth("ch_applicant", "app123456")
+        resp = self._cancel(app, reason="主动取消")
+        self.assertEqual(resp.status_code, 200, resp.data)
+        log = OperationLog.objects.get(
+            action="application.cancel_hard",
+            target_type="applications.flightapplication",
+            target_id=str(app.pk))
+        self.assertEqual(log.detail["cancel_reason"], "主动取消")
+        self.assertEqual(log.detail["status_before"], "approved")
+        self.assertEqual(log.detail["application_no"], app.application_no)
+        self.assertEqual(log.detail["title"], app.title)
+        self.assertEqual(log.detail["operator_role"], User.Role.APPLICANT)
+        self.assertEqual(len(log.detail["attachments"]), 1)
+        self.assertEqual(log.detail["attachments"][0]["sha256"], "a" * 64)
+        self.assertEqual(log.detail["operator_username"], "ch_applicant")
+
+    def test_response_fields(self):
+        app = self._create("submitted")
+        self._auth("ch_applicant", "app123456")
+        resp = self._cancel(app)
+        self.assertEqual(resp.status_code, 200, resp.data)
+        for key in ("detail", "id", "application_no",
+                    "status_before", "cancelled_at"):
+            self.assertIn(key, resp.data)
+        self.assertEqual(resp.data["id"], app.pk)
+        self.assertEqual(resp.data["status_before"], "submitted")
+
+    # ---------- 通知 ----------
+
+    def test_owner_cancel_notifies_reviewers_and_admins(self):
+        from compliance.models import Notification
+        app = self._create("submitted")
+        self._auth("ch_applicant", "app123456")
+        resp = self._cancel(app)
+        self.assertEqual(resp.status_code, 200, resp.data)
+        # 管理员与审核人员各收到一条 WARN
+        self.assertTrue(Notification.objects.filter(
+            user=self.admin, level=Notification.Level.WARN,
+            title__contains=app.title).exists())
+        self.assertTrue(Notification.objects.filter(
+            user=self.reviewer, level=Notification.Level.WARN).exists())
+        # 本人不收到（本人取消通知管理员+审核人员）
+        self.assertFalse(Notification.objects.filter(
+            user=self.applicant, title__contains=app.title).exists())
+
+    def test_admin_cancel_notifies_applicant(self):
+        from compliance.models import Notification
+        app = self._create("submitted")
+        self._auth("ch_admin", "adm123456")
+        resp = self._cancel(app, reason="管理员代取消")
+        self.assertEqual(resp.status_code, 200, resp.data)
+        self.assertTrue(Notification.objects.filter(
+            user=self.applicant, level=Notification.Level.WARN,
+            title__contains=app.title).exists())
+
+    def test_actor_deleted_log_survives(self):
+        from audit.models import OperationLog
+        app = self._create("submitted")
+        self._auth("ch_applicant", "app123456")
+        resp = self._cancel(app)
+        self.assertEqual(resp.status_code, 200, resp.data)
+        log = OperationLog.objects.get(
+            action="application.cancel_hard", target_id=str(app.pk))
+        self.applicant.delete()  # SET_NULL：日志保留
+        log.refresh_from_db()
+        self.assertIsNone(log.actor)
