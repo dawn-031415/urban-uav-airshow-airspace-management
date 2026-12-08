@@ -9,8 +9,11 @@ from django.shortcuts import get_object_or_404
 from airshow.permissions import IsAdmin
 from compliance.models import Notification, notify
 
+from audit.services import log_action
+
 from .models import User
 from .serializers import (RegisterSerializer, RegistrationAdminSerializer,
+                          ReviewerAdminSerializer, ReviewerCreateSerializer,
                           UserSerializer)
 
 
@@ -123,5 +126,73 @@ class RegistrationReviewView(APIView):
             "id": user.id,
             "username": user.username,
             "registration_status": user.registration_status,
+            "is_active": user.is_active,
+        })
+
+
+class ReviewerView(APIView):
+    """GET/POST /api/auth/reviewers/ —— 管理员查看 / 创建审核员（K-07~K-09）。
+
+    创建走最小字段，固定 role=reviewer、is_active=True、
+    registration_status=approved，不走注册审核；密码 write_only 不出参。
+    """
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def get(self, request):
+        rows = User.objects.filter(role=User.Role.REVIEWER).order_by("-date_joined")[:100]
+        return Response(ReviewerAdminSerializer(rows, many=True).data)
+
+    def post(self, request):
+        serializer = ReviewerCreateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = serializer.save()
+        log_action(
+            action="account.reviewer.create", actor=request.user,
+            target_type="accounts.user", target_id=str(user.pk),
+            detail={"username": user.username, "real_name": user.real_name},
+            request=request,
+        )
+        return Response(ReviewerAdminSerializer(user).data,
+                        status=http_status.HTTP_201_CREATED)
+
+
+class ReviewerStatusView(APIView):
+    """POST /api/auth/reviewers/{id}/activate|deactivate/ —— 管理员停用 / 启用。
+
+    停用用 is_active，不改 registration_status；不提供删除与改密。
+    """
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def post(self, request, pk, action):
+        user = get_object_or_404(User, pk=pk, role=User.Role.REVIEWER)
+        if action == "deactivate":
+            if not user.is_active:
+                return Response({"detail": "该审核员已停用"},
+                                status=http_status.HTTP_400_BAD_REQUEST)
+            user.is_active = False
+            log_action_kwargs = dict(action="account.reviewer.deactivate")
+        elif action == "activate":
+            if user.is_active:
+                return Response({"detail": "该审核员已启用"},
+                                status=http_status.HTTP_400_BAD_REQUEST)
+            user.is_active = True
+            log_action_kwargs = dict(action="account.reviewer.activate")
+        else:
+            return Response({"detail": "仅支持 activate 或 deactivate"},
+                            status=http_status.HTTP_400_BAD_REQUEST)
+        user.save(update_fields=["is_active"])
+        log_action(
+            actor=request.user, target_type="accounts.user",
+            target_id=str(user.pk),
+            detail={"username": user.username, "is_active": user.is_active},
+            request=request, **log_action_kwargs,
+        )
+        notify(user,
+               "审核员账号已启用" if user.is_active else "审核员账号已停用",
+               "管理员已更新你的审核员账号状态。",
+               Notification.Level.WARN)
+        return Response({
+            "detail": "已启用" if user.is_active else "已停用",
+            "id": user.pk, "username": user.username,
             "is_active": user.is_active,
         })

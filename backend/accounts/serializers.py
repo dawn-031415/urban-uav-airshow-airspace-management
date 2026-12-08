@@ -59,6 +59,45 @@ class RegisterSerializer(serializers.ModelSerializer):
         return user
 
 
+class ReviewerCreateSerializer(serializers.ModelSerializer):
+    """管理员直接创建审核员：最小字段，固定 reviewer，立即可用（K-07）。
+
+    不复用 RegisterSerializer：后者强制 applicant + 待审核 + 走注册激活流程。
+    """
+    password = serializers.CharField(
+        write_only=True, min_length=8, trim_whitespace=False,
+        help_text="密码至少 8 位",
+    )
+
+    class Meta:
+        model = User
+        fields = ["username", "password", "real_name"]
+        extra_kwargs = {
+            "real_name": {"required": True, "allow_blank": False},
+        }
+
+    def create(self, validated_data):
+        password = validated_data.pop("password")
+        user = User(
+            **validated_data,
+            role=User.Role.REVIEWER,
+            user_type=User.UserType.PERSONAL,
+            is_active=True,
+            registration_status=User.RegistrationStatus.APPROVED,
+        )
+        user.set_password(password)
+        user.save()
+        return user
+
+
+class ReviewerAdminSerializer(serializers.ModelSerializer):
+    """审核员列表：只暴露安全字段，密码不出参。"""
+    class Meta:
+        model = User
+        fields = ["id", "username", "real_name", "is_active", "date_joined"]
+        read_only_fields = fields
+
+
 class RegistrationAdminSerializer(serializers.ModelSerializer):
     """管理员审核列表：只暴露审核所需字段，不返回敏感信息。"""
 
