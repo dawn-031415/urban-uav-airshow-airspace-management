@@ -9,6 +9,9 @@
 - /api/auth/registration-status/ 注册审核进度查询
 - /api/auth/registrations/      管理员查看待审核注册
 - /api/auth/registrations/<id>/review/ 管理员激活 / 驳回
+- /api/auth/reviewers/          管理员查看 / 创建审核员
+- /api/auth/reviewers/<id>/activate|deactivate/ 管理员停用 / 启用审核员
+- /api/credentials/             常用证件信息（仅本人）
 - /api/                         DRF 路由根目录
 """
 from django.conf import settings
@@ -20,9 +23,10 @@ from rest_framework_simplejwt.views import (TokenObtainPairView,
                                             TokenRefreshView)
 
 from accounts.views import (MeView, RegisterView, RegistrationAdminView,
-                            RegistrationReviewView, RegistrationStatusView)
+                            RegistrationReviewView, RegistrationStatusView,
+                            ReviewerStatusView, ReviewerView)
 from airspace.views import AirspaceZoneViewSet, NoFlyZoneViewSet
-from applications.views import FlightApplicationViewSet
+from applications.views import CredentialInfoViewSet, FlightApplicationViewSet
 from audit.views import OperationLogViewSet
 from compliance.views import (AnalyticsView, CommandCenterView, DashboardView,
                               MaterialFileViewSet, NotificationViewSet,
@@ -34,6 +38,7 @@ router.register("zones", AirspaceZoneViewSet, basename="zone")
 router.register("no-fly-zones", NoFlyZoneViewSet, basename="noflyzone")
 router.register("applications", FlightApplicationViewSet,
                 basename="application")
+router.register("credentials", CredentialInfoViewSet, basename="credential")
 router.register("operation-logs", OperationLogViewSet,
                 basename="operationlog")
 # 合规规则引擎（参考江西低空运行平台）
@@ -57,6 +62,9 @@ urlpatterns = [
          name="registration-admin"),
     path("api/auth/registrations/<int:pk>/review/",
          RegistrationReviewView.as_view(), name="registration-review"),
+    path("api/auth/reviewers/", ReviewerView.as_view(), name="reviewer-list"),
+    path("api/auth/reviewers/<int:pk>/<str:action>/",
+         ReviewerStatusView.as_view(), name="reviewer-status"),
     path("api/rules/", RulesMetadataView.as_view(), name="rules-metadata"),
     path("api/precheck/", PrecheckView.as_view(), name="precheck"),
     path("api/dashboard/", DashboardView.as_view(), name="dashboard"),

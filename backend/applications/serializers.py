@@ -6,7 +6,17 @@ from django.contrib.gis.geos import MultiPolygon, Point
 from rest_framework import serializers
 
 from airshow.fields import GeometryField
-from .models import Attachment, DroneInfo, FlightApplication, ReviewRecord
+from .models import (Attachment, CredentialInfo, DroneInfo, FlightApplication,
+                     ReviewRecord)
+
+
+class CredentialInfoSerializer(serializers.ModelSerializer):
+    """常用证件信息：owner 由视图注入，用户不可在请求里指定归属。"""
+    class Meta:
+        model = CredentialInfo
+        fields = ["id", "label", "credential_no", "valid_until", "remark",
+                  "created_at", "updated_at"]
+        read_only_fields = ["id", "created_at", "updated_at"]
 
 
 class DroneInfoSerializer(serializers.ModelSerializer):
@@ -68,6 +78,9 @@ class FlightApplicationSerializer(serializers.ModelSerializer):
         source="get_purpose_display", read_only=True)
     risk_level_display = serializers.CharField(
         source="get_risk_level_display", read_only=True)
+    # 12-04 自检提示：读既有 route/precheck 快照计算，不重跑规则、不改判定
+    deadline_hint = serializers.SerializerMethodField()
+    jurisdiction_hint = serializers.SerializerMethodField()
 
     class Meta:
         model = FlightApplication
@@ -86,6 +99,10 @@ class FlightApplicationSerializer(serializers.ModelSerializer):
             "materials_json", "precheck_json", "approval_route_json",
             "conditions_json", "filing_no", "decision_note",
             "lock_expire_at", "notes", "reviewer", "reviewer_name",
+            # 12-04 申报要素选填字段
+            "takeoff_site", "comm_contact", "freq_band", "surveillance",
+            "emergency_plan", "special_support", "ground_safety_confirmed",
+            "deadline_hint", "jurisdiction_hint",
             "status", "status_display", "conflict_level", "conflict_snapshot",
             "risk_score", "risk_level", "risk_level_display", "risk_factors",
             "submitted_at", "decided_at", "created_at", "updated_at",
@@ -111,6 +128,37 @@ class FlightApplicationSerializer(serializers.ModelSerializer):
         if obj.zone_id is None:
             return None
         return {"id": obj.zone_id, "code": obj.zone.code, "name": obj.zone.name}
+
+    def get_deadline_hint(self, obj):
+        """时限提醒：只从既有 precheck / route 快照读取，UTC 存储、本地展示。"""
+        from compliance.rules import selfcheck_warnings
+        precheck = obj.precheck_json or {}
+        findings = precheck.get("findings") or []
+        near = any(
+            str(f.get("ruleId", "")).startswith("CMP-TIME")
+            and f.get("level") == "WARN" for f in findings
+            if isinstance(f, dict))
+        warnings = selfcheck_warnings(deadline_near=near)
+        return {
+            "level": "WARN",
+            "message": warnings[0]["message"] if warnings else "申报时限无异常提示",
+            "legal_deadline": (precheck.get("computed") or {}).get("legalDeadline"),
+        }
+
+    def get_jurisdiction_hint(self, obj):
+        """分级路径提示：读既有 approval_route_json，不改 route 计算。"""
+        from compliance.rules import selfcheck_warnings
+        route = obj.approval_route_json or {}
+        path_name = route.get("pathName") or ""
+        warnings = selfcheck_warnings(
+            path_name=path_name,
+            sla_working_days=route.get("slaWorkingDays"))
+        return {
+            "level": "WARN" if path_name else "INFO",
+            "message": warnings[0]["message"] if warnings else "暂无分级路径建议",
+            "path_name": path_name,
+            "sla_working_days": route.get("slaWorkingDays"),
+        }
 
     def _effective(self, attrs, key):
         """局部更新时，未提交的字段回退到实例上的原值。"""
@@ -138,6 +186,22 @@ class FlightApplicationSerializer(serializers.ModelSerializer):
         if not has_area and not has_circle:
             raise serializers.ValidationError(
                 {"flight_area": "需提供 flight_area，或同时提供 center_point 与 radius_m"})
+
+        # FR-031 / K-16：drone_total 手填，但必须与各行架数合计一致（API 层不被绕过）。
+        # 局部更新未提供 drones 时，用实例已存的机型行计算合计，避免误判。
+        if "drones" in attrs:
+            drones = attrs["drones"] or []
+        elif self.instance is not None:
+            drones = [{"quantity": d.quantity}
+                      for d in self.instance.drones.all()]
+        else:
+            drones = []
+        total = self._effective(attrs, "drone_total")
+        if total is not None and drones:
+            drone_sum = sum(int(d.get("quantity", 0) or 0) for d in drones)
+            if int(total) != drone_sum:
+                raise serializers.ValidationError(
+                    {"drone_total": f"总架数 {total} 与机型行合计 {drone_sum} 不一致"})
         return attrs
 
     def create(self, validated_data):

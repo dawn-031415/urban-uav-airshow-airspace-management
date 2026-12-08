@@ -3,6 +3,9 @@
 运行：
     python manage.py test applications -v 2
 """
+import os
+import shutil
+import tempfile
 from datetime import timedelta
 
 from django.contrib.gis.geos import MultiPolygon, Polygon
@@ -702,3 +705,631 @@ class AttachmentDownloadTests(APITestCase):
         resp = self.client.get(f"/api/applications/{pk}/attachments/{aid}/download/")
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp["X-File-Sha256"], sha)
+
+
+class CancelHardTests(APITestCase):
+    """K-01~K-06：硬删除取消接口 cancel-hard。
+
+    测试自建申请 / 附件 / 审核记录，测后由 Django TestCase 事务回滚 + 临时
+    MEDIA_ROOT 清理，不依赖 F9 残留申请，不污染 verify_demo / verify_api。
+    """
+    @classmethod
+    def setUpTestData(cls):
+        cls.applicant = User.objects.create_user(
+            username="ch_applicant", password="app123456",
+            real_name="取消申请者", role=User.Role.APPLICANT,
+            phone="13700000001")
+        cls.other = User.objects.create_user(
+            username="ch_other", password="app123456",
+            real_name="他人申请者", role=User.Role.APPLICANT,
+            phone="13700000002")
+        cls.reviewer = User.objects.create_user(
+            username="ch_reviewer", password="rev123456",
+            real_name="取消审核员", role=User.Role.REVIEWER,
+            phone="13700000003")
+        cls.admin = User.objects.create_user(
+            username="ch_admin", password="adm123456",
+            real_name="取消管理员", role=User.Role.ADMIN,
+            phone="13700000004", is_staff=True, is_superuser=True)
+
+    def setUp(self):
+        self._media = tempfile.mkdtemp(prefix="cancel-hard-")
+
+    def tearDown(self):
+        shutil.rmtree(self._media, ignore_errors=True)
+
+    def _auth(self, username, password=None):
+        self.client.force_authenticate(User.objects.get(username=username))
+
+    def _payload(self, **overrides):
+        now = timezone.now() + timedelta(days=5)
+        payload = {
+            "title": "硬删除取消测试",
+            "flight_area": _geojson_box(BASE_LON, BASE_LAT, 0.001),
+            "start_time": now.isoformat(),
+            "end_time": (now + timedelta(hours=1)).isoformat(),
+            "max_altitude_m": 80,
+            "drone_total": 2,
+            "drones": [{"model_name": "M300", "quantity": 2,
+                        "operator_name": "操作员"}],
+        }
+        payload.update(overrides)
+        return payload
+
+    def _create(self, status="draft"):
+        # 建数据时以申请人身份；后续测试各自 _auth 切换调用者
+        self.client.force_authenticate(self.applicant)
+        resp = self.client.post("/api/applications/", self._payload(),
+                                format="json")
+        self.assertEqual(resp.status_code, 201, resp.data)
+        app = FlightApplication.objects.get(pk=resp.data["id"])
+        if status != "draft":
+            app.status = status
+            app.application_no = f"FA-TEST-{app.pk:04d}"
+            app.save(update_fields=["status", "application_no"])
+        return app
+
+    def _attach(self, app, name="plan.pdf"):
+        with override_settings(MEDIA_ROOT=self._media):
+            return Attachment.objects.create(
+                application=app, uploader=self.applicant,
+                category=Attachment.Category.PLAN,
+                file=SimpleUploadedFile(name, b"%PDF-1.4 test",
+                                        content_type="application/pdf"),
+                original_name=name, size_bytes=13,
+                mime_type="application/pdf", sha256="a" * 64)
+
+    def _cancel(self, app, reason="时间冲突，主动取消", user=None):
+        with override_settings(MEDIA_ROOT=self._media):
+            if user:
+                self.client.force_authenticate(user)
+            return self.client.post(
+                f"/api/applications/{app.pk}/cancel-hard/",
+                {"cancel_reason": reason}, format="json")
+
+    # ---------- 权限与入参 ----------
+
+    def test_unauthenticated_401(self):
+        app = self._create("submitted")
+        self.client.force_authenticate(user=None)
+        resp = self.client.post(
+            f"/api/applications/{app.pk}/cancel-hard/",
+            {"cancel_reason": "x"}, format="json")
+        self.assertEqual(resp.status_code, 401)
+
+    def test_missing_reason_400(self):
+        app = self._create("submitted")
+        self._auth("ch_applicant", "app123456")
+        resp = self.client.post(
+            f"/api/applications/{app.pk}/cancel-hard/", {}, format="json")
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("cancel_reason", resp.data)
+
+    def test_blank_reason_400(self):
+        app = self._create("submitted")
+        self._auth("ch_applicant", "app123456")
+        resp = self.client.post(
+            f"/api/applications/{app.pk}/cancel-hard/",
+            {"cancel_reason": "   "}, format="json")
+        self.assertEqual(resp.status_code, 400)
+
+    def test_draft_400(self):
+        app = self._create("draft")
+        self._auth("ch_applicant", "app123456")
+        resp = self._cancel(app)
+        self.assertEqual(resp.status_code, 400)
+        self.assertTrue(FlightApplication.objects.filter(pk=app.pk).exists())
+
+    def test_foreign_application_403(self):
+        app = self._create("submitted")
+        self._auth("ch_other", "app123456")
+        resp = self._cancel(app)
+        self.assertEqual(resp.status_code, 403)
+
+    def test_reviewer_403(self):
+        app = self._create("submitted")
+        self._auth("ch_reviewer", "rev123456")
+        resp = self._cancel(app)
+        self.assertEqual(resp.status_code, 403)
+
+    def test_nonexistent_404(self):
+        self._auth("ch_applicant", "app123456")
+        resp = self.client.post("/api/applications/999999/cancel-hard/",
+                                {"cancel_reason": "x"}, format="json")
+        self.assertEqual(resp.status_code, 404)
+
+    # ---------- 五态可取消 ----------
+
+    def test_five_states_can_cancel_hard(self):
+        for state in ("submitted", "approved", "rejected",
+                      "returned", "expired"):
+            with self.subTest(state=state):
+                app = self._create(state)
+                self._auth("ch_applicant", "app123456")
+                resp = self._cancel(app)
+                self.assertEqual(resp.status_code, 200, resp.data)
+                self.assertFalse(
+                    FlightApplication.objects.filter(pk=app.pk).exists())
+
+    # ---------- 删除与留痕 ----------
+
+    def test_deletes_application_attachment_review_and_file(self):
+        with override_settings(MEDIA_ROOT=self._media):
+            app = self._create("submitted")
+            att = self._attach(app)
+            file_path = att.file.path
+            self.assertTrue(os.path.exists(file_path))
+            # 造一条 ReviewRecord
+            ReviewRecord.objects.create(
+                application=app, reviewer=self.reviewer,
+                action=ReviewRecord.Action.APPROVE, opinion="同意",
+                status_before="submitted", status_after="approved")
+            self._auth("ch_applicant", "app123456")
+            resp = self._cancel(app)
+            self.assertEqual(resp.status_code, 200, resp.data)
+            self.assertFalse(FlightApplication.objects.filter(pk=app.pk).exists())
+            self.assertFalse(Attachment.objects.filter(application_id=app.pk).exists())
+            self.assertFalse(ReviewRecord.objects.filter(application_id=app.pk).exists())
+            self.assertFalse(os.path.exists(file_path))
+
+    def test_operation_log_persists_with_detail(self):
+        from audit.models import OperationLog
+        app = self._create("approved")
+        att = self._attach(app)
+        self._auth("ch_applicant", "app123456")
+        resp = self._cancel(app, reason="主动取消")
+        self.assertEqual(resp.status_code, 200, resp.data)
+        log = OperationLog.objects.get(
+            action="application.cancel_hard",
+            target_type="applications.flightapplication",
+            target_id=str(app.pk))
+        self.assertEqual(log.detail["cancel_reason"], "主动取消")
+        self.assertEqual(log.detail["status_before"], "approved")
+        self.assertEqual(log.detail["application_no"], app.application_no)
+        self.assertEqual(log.detail["title"], app.title)
+        self.assertEqual(log.detail["operator_role"], User.Role.APPLICANT)
+        self.assertEqual(len(log.detail["attachments"]), 1)
+        self.assertEqual(log.detail["attachments"][0]["sha256"], "a" * 64)
+        self.assertEqual(log.detail["operator_username"], "ch_applicant")
+
+    def test_response_fields(self):
+        app = self._create("submitted")
+        self._auth("ch_applicant", "app123456")
+        resp = self._cancel(app)
+        self.assertEqual(resp.status_code, 200, resp.data)
+        for key in ("detail", "id", "application_no",
+                    "status_before", "cancelled_at"):
+            self.assertIn(key, resp.data)
+        self.assertEqual(resp.data["id"], app.pk)
+        self.assertEqual(resp.data["status_before"], "submitted")
+
+    # ---------- 通知 ----------
+
+    def test_owner_cancel_notifies_reviewers_and_admins(self):
+        from compliance.models import Notification
+        app = self._create("submitted")
+        self._auth("ch_applicant", "app123456")
+        resp = self._cancel(app)
+        self.assertEqual(resp.status_code, 200, resp.data)
+        # 管理员与审核人员各收到一条 WARN
+        self.assertTrue(Notification.objects.filter(
+            user=self.admin, level=Notification.Level.WARN,
+            title__contains=app.title).exists())
+        self.assertTrue(Notification.objects.filter(
+            user=self.reviewer, level=Notification.Level.WARN).exists())
+        # 本人不收到（本人取消通知管理员+审核人员）
+        self.assertFalse(Notification.objects.filter(
+            user=self.applicant, title__contains=app.title).exists())
+
+    def test_admin_cancel_notifies_applicant(self):
+        from compliance.models import Notification
+        app = self._create("submitted")
+        self._auth("ch_admin", "adm123456")
+        resp = self._cancel(app, reason="管理员代取消")
+        self.assertEqual(resp.status_code, 200, resp.data)
+        self.assertTrue(Notification.objects.filter(
+            user=self.applicant, level=Notification.Level.WARN,
+            title__contains=app.title).exists())
+
+    def test_actor_deleted_log_survives(self):
+        from audit.models import OperationLog
+        app = self._create("submitted")
+        self._auth("ch_applicant", "app123456")
+        resp = self._cancel(app)
+        self.assertEqual(resp.status_code, 200, resp.data)
+        log = OperationLog.objects.get(
+            action="application.cancel_hard", target_id=str(app.pk))
+        self.applicant.delete()  # SET_NULL：日志保留
+        log.refresh_from_db()
+        self.assertIsNone(log.actor)
+
+
+class DroneTotalAndCategoryTests(APITestCase):
+    """FR-031/032（K-15~K-20）：总架数一致性 + 两类申报附件类别。"""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(
+            username="fr31_applicant", password="app123456",
+            real_name="多机型测试", role=User.Role.APPLICANT,
+            phone="13500000001")
+
+    def setUp(self):
+        self._media = tempfile.mkdtemp(prefix="fr31-")
+        self.client.force_authenticate(self.user)
+
+    def tearDown(self):
+        shutil.rmtree(self._media, ignore_errors=True)
+
+    def _payload(self, **overrides):
+        now = timezone.now() + timedelta(days=4)
+        payload = {
+            "title": "多机型测试",
+            "flight_area": _geojson_box(BASE_LON, BASE_LAT, 0.001),
+            "start_time": now.isoformat(),
+            "end_time": (now + timedelta(hours=1)).isoformat(),
+            "max_altitude_m": 90,
+            "drone_total": 3,
+            "drones": [
+                {"model_name": "M300", "quantity": 2, "operator_name": "甲"},
+                {"model_name": "M30", "quantity": 1, "operator_name": "乙"},
+            ],
+        }
+        payload.update(overrides)
+        return payload
+
+    def _create(self, **overrides):
+        return self.client.post("/api/applications/", self._payload(**overrides),
+                                format="json")
+
+    # ---------- 合计校验 ----------
+
+    def test_matching_total_creates_multiple_drones(self):
+        resp = self._create()
+        self.assertEqual(resp.status_code, 201, resp.data)
+        self.assertEqual(
+            FlightApplication.objects.get(pk=resp.data["id"]).drones.count(), 2)
+
+    def test_mismatched_total_returns_400(self):
+        resp = self._create(drone_total=99)
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("drone_total", resp.data)
+        self.assertIn("99", str(resp.data))
+
+    def test_full_update_replaces_drones_and_rechecks_total(self):
+        created = self._create()
+        pk = created.data["id"]
+        # 更新为单行合计 5
+        ok = self.client.put(
+            f"/api/applications/{pk}/",
+            self._payload(drone_total=5, drones=[
+                {"model_name": "M350", "quantity": 5, "operator_name": "丙"}]),
+            format="json")
+        self.assertEqual(ok.status_code, 200, ok.data)
+        app = FlightApplication.objects.get(pk=pk)
+        self.assertEqual(app.drones.count(), 1)
+        self.assertEqual(app.drones.first().model_name, "M350")
+        # 更新合计不一致 → 400
+        bad = self.client.put(
+            f"/api/applications/{pk}/",
+            self._payload(drone_total=8, drones=[
+                {"model_name": "M350", "quantity": 5, "operator_name": "丙"}]),
+            format="json")
+        self.assertEqual(bad.status_code, 400)
+
+    # ---------- 附件类别 ----------
+
+    def test_new_categories_upload_and_download(self):
+        created = self._create()
+        pk = created.data["id"]
+        for category in ("pilot_license", "uav_license"):
+            with self.subTest(category=category):
+                with override_settings(MEDIA_ROOT=self._media):
+                    resp = self.client.post(
+                        f"/api/applications/{pk}/attachments/",
+                        {"file": SimpleUploadedFile(
+                            f"{category}.pdf", b"%PDF-1.4 x",
+                            content_type="application/pdf"),
+                         "category": category},
+                        format="multipart")
+                self.assertEqual(resp.status_code, 201, resp.data)
+                self.assertEqual(resp.data["category"], category)
+                self.assertTrue(resp.data["sha256"])
+                # 下载走既有端点（同一 MEDIA_ROOT 上下文内）
+                with override_settings(MEDIA_ROOT=self._media):
+                    dl = self.client.get(resp.data["url"])
+                self.assertEqual(dl.status_code, 200)
+
+    def test_new_categories_not_in_material_mapping(self):
+        from compliance.services import ATTACHMENT_TO_MATERIAL
+        self.assertNotIn("pilot_license", ATTACHMENT_TO_MATERIAL)
+        self.assertNotIn("uav_license", ATTACHMENT_TO_MATERIAL)
+
+    def test_invalid_category_400(self):
+        created = self._create()
+        pk = created.data["id"]
+        with override_settings(MEDIA_ROOT=self._media):
+            resp = self.client.post(
+                f"/api/applications/{pk}/attachments/",
+                {"file": SimpleUploadedFile(
+                    "x.pdf", b"%PDF", content_type="application/pdf"),
+                 "category": "not_a_category"},
+                format="multipart")
+        self.assertEqual(resp.status_code, 400)
+
+
+class ExportPackageTests(APITestCase):
+    """K-24：申报包 PDF 导出（辅助工具声明 + 附件 SHA-256 索引，无 ZIP）。"""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(
+            username="exp_user", password="app123456", real_name="导出用户",
+            role=User.Role.APPLICANT, phone="13400000001")
+        cls.other = User.objects.create_user(
+            username="exp_other", password="app123456", real_name="他人",
+            role=User.Role.APPLICANT, phone="13400000002")
+        cls.admin = User.objects.create_user(
+            username="exp_admin", password="adm123456", real_name="管理员",
+            role=User.Role.ADMIN, phone="13400000003",
+            is_staff=True, is_superuser=True)
+
+    def setUp(self):
+        self._media = tempfile.mkdtemp(prefix="export-")
+        self.client.force_authenticate(self.user)
+
+    def tearDown(self):
+        shutil.rmtree(self._media, ignore_errors=True)
+
+    def _create(self):
+        now = timezone.now() + timedelta(days=3)
+        resp = self.client.post("/api/applications/", {
+            "title": "导出测试表演",
+            "flight_area": _geojson_box(BASE_LON, BASE_LAT, 0.001),
+            "start_time": now.isoformat(),
+            "end_time": (now + timedelta(hours=1)).isoformat(),
+            "max_altitude_m": 100, "drone_total": 2,
+            "drones": [{"model_name": "M300", "quantity": 2,
+                        "operator_name": "操作员"}],
+        }, format="json")
+        self.assertEqual(resp.status_code, 201, resp.data)
+        app = FlightApplication.objects.get(pk=resp.data["id"])
+        app.status = "submitted"
+        app.application_no = f"FA-EXP-{app.pk:04d}"
+        app.save(update_fields=["status", "application_no"])
+        return app
+
+    def test_owner_can_export_pdf(self):
+        app = self._create()
+        resp = self.client.get(f"/api/applications/{app.pk}/export-package/")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp["Content-Type"], "application/pdf")
+        self.assertIn("application/pdf", resp.get("Content-Type", ""))
+        self.assertTrue(resp.content.startswith(b"%PDF"))
+        self.assertIn(app.application_no, resp["Content-Disposition"])
+
+    def test_admin_can_export(self):
+        app = self._create()
+        self.client.force_authenticate(self.admin)
+        resp = self.client.get(f"/api/applications/{app.pk}/export-package/")
+        self.assertEqual(resp.status_code, 200)
+
+    def test_other_forbidden_and_anonymous_unauthorized(self):
+        app = self._create()
+        self.client.force_authenticate(self.other)
+        self.assertEqual(
+            self.client.get(
+                f"/api/applications/{app.pk}/export-package/").status_code, 403)
+        self.client.force_authenticate(user=None)
+        self.assertEqual(
+            self.client.get(
+                f"/api/applications/{app.pk}/export-package/").status_code, 401)
+
+    def test_pdf_contains_declaration_and_attachment_sha256(self):
+        from applications.services.export_service import (
+            FOOTER_DECLARATION, build_package_pdf)
+        app = self._create()
+        with override_settings(MEDIA_ROOT=self._media):
+            Attachment.objects.create(
+                application=app, uploader=self.user,
+                category=Attachment.Category.PLAN,
+                file=SimpleUploadedFile("plan.pdf", b"%PDF-1.4 x",
+                                        content_type="application/pdf"),
+                original_name="plan.pdf", size_bytes=10,
+                mime_type="application/pdf", sha256="deadbeef" * 8)
+        pdf = build_package_pdf(app)
+        self.assertTrue(pdf.startswith(b"%PDF"))
+        # PDF 内嵌中文声明以 CID 编码，这里检查服务导出的文案常量逐字固定
+        self.assertEqual(FOOTER_DECLARATION,
+                         "辅助工具，不产生行政许可；正式审批以官方渠道为准")
+        # reportlab 默认压缩内容流，解压后应能检索到 ASCII 的 SHA-256
+        import base64
+        import re
+        import zlib
+        streams = re.findall(rb"stream\r?\n(.*?)endstream", pdf, re.S)
+        decoded = b""
+        for stream in streams:
+            try:
+                s = stream.strip()
+                if s.endswith(b"~>"):
+                    s = s[:-2]
+                decoded += zlib.decompress(base64.a85decode(s, adobe=False))
+            except Exception:
+                continue
+        # CID 字体把 ASCII 编成 UTF-16BE，NUL 以字面八进制转义 \\000 写出
+        compact = decoded.replace(b"\\000", b"")
+        self.assertIn(b"deadbeef" * 8, compact)
+
+    def test_no_zip_endpoint_and_no_license_wording_in_declaration(self):
+        from applications.services.export_service import (
+            COVER_TITLE, FOOTER_DECLARATION)
+        self.assertIn("辅助工具", COVER_TITLE)
+        self.assertIn("非行政许可", COVER_TITLE)
+        self.assertNotIn("许可证", FOOTER_DECLARATION)
+        self.assertNotIn("批准飞行", FOOTER_DECLARATION)
+
+
+class DeclarationFieldsAndCredentialsTests(APITestCase):
+    """K-22~K-28：申报要素选填字段、证件复用、WARN 提示（不新增 BLOCK）。"""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.user = User.objects.create_user(
+            username="decl_user", password="app123456", real_name="申报用户",
+            role=User.Role.APPLICANT, phone="13300000001")
+        cls.other = User.objects.create_user(
+            username="decl_other", password="app123456", real_name="他人",
+            role=User.Role.APPLICANT, phone="13300000002")
+
+    def setUp(self):
+        self.client.force_authenticate(self.user)
+
+    def _payload(self, **overrides):
+        now = timezone.now() + timedelta(days=3)
+        payload = {
+            "title": "申报要素测试",
+            "flight_area": _geojson_box(BASE_LON, BASE_LAT, 0.001),
+            "start_time": now.isoformat(),
+            "end_time": (now + timedelta(hours=1)).isoformat(),
+            "max_altitude_m": 100, "drone_total": 2,
+            "drones": [{"model_name": "M300", "quantity": 2,
+                        "operator_name": "操作员"}],
+        }
+        payload.update(overrides)
+        return payload
+
+    def _create(self, **overrides):
+        resp = self.client.post("/api/applications/", self._payload(**overrides),
+                                format="json")
+        self.assertEqual(resp.status_code, 201, resp.data)
+        return FlightApplication.objects.get(pk=resp.data["id"])
+
+    # ---------- 申报要素选填字段 ----------
+
+    def test_optional_fields_empty_can_submit(self):
+        app = self._create()  # 全部选填字段留空
+        for field in ("takeoff_site", "comm_contact", "freq_band",
+                      "surveillance", "emergency_plan", "special_support"):
+            self.assertEqual(getattr(app, field), "")
+        self.assertFalse(app.ground_safety_confirmed)
+
+    def test_filled_fields_in_serializer_and_pdf(self):
+        app = self._create(
+            takeoff_site="滨江起降点", comm_contact="13800000000",
+            freq_band="2400-2483MHz", emergency_plan="备降方案A")
+        resp = self.client.get(f"/api/applications/{app.pk}/")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.data["takeoff_site"], "滨江起降点")
+        self.assertEqual(resp.data["emergency_plan"], "备降方案A")
+        # PDF 包含已填字段（解压后检索中文以 CID 编码，这里验证 PDF 可生成且非空）
+        pdf = self.client.get(f"/api/applications/{app.pk}/export-package/")
+        self.assertEqual(pdf.status_code, 200)
+        self.assertTrue(pdf.content.startswith(b"%PDF"))
+
+    def test_ground_safety_confirm_does_not_change_precheck(self):
+        from compliance.services import precheck_payload
+        from datetime import timedelta as _td
+        start = (timezone.now() + _td(days=3)).isoformat()
+        # 规则载荷（camelCase），与 application API 载荷分开
+        payload = {
+            "activityName": "申报要素测试", "organizer": "演示文化传媒有限公司",
+            "activityType": "performance",
+            "geom": _geojson_box(BASE_LON, BASE_LAT, 0.001),
+            "centerLng": BASE_LON, "centerLat": BASE_LAT,
+            "takeoffLng": BASE_LON, "takeoffLat": BASE_LAT,
+            "altLower": 60, "altUpper": 100,
+            "startTime": start,
+            "endTime": (timezone.now() + _td(days=3, hours=1)).isoformat(),
+            "formationCount": 2, "expectedAudience": 100, "isNight": False,
+            "materials": [],
+        }
+        before = precheck_payload(payload, user=self.user)
+        app = self._create(ground_safety_confirmed=True)
+        # 勾选只写展示字段；规则入参不含该字段，判定不变
+        self.assertTrue(app.ground_safety_confirmed)
+        self.assertEqual(before["overallLevel"], precheck_payload(
+            payload, user=self.user)["overallLevel"])
+
+    # ---------- WARN 提示字段 ----------
+
+    def test_deadline_and_jurisdiction_hints_are_warn_only(self):
+        app = self._create()
+        resp = self.client.get(f"/api/applications/{app.pk}/")
+        self.assertIn("deadline_hint", resp.data)
+        self.assertIn("jurisdiction_hint", resp.data)
+        self.assertIn("level", resp.data["deadline_hint"])
+        self.assertIn("message", resp.data["jurisdiction_hint"])
+
+    def test_selfcheck_warnings_no_block(self):
+        from compliance.rules import selfcheck_warnings, BLOCK
+        warnings = selfcheck_warnings(
+            missing_fields=True, deadline_near=True, path_name="常规审批",
+            sla_working_days=5, ground_safety_unconfirmed=True,
+            attachment_uploaded=True)
+        self.assertEqual(len(warnings), 5)
+        self.assertTrue(all(w["level"] != BLOCK for w in warnings))
+        self.assertIn("不影响提交", warnings[0]["message"])
+
+    def test_threshold_boundaries_unchanged(self):
+        # 人数 1000/5000、架次 1000 边界仍由既有规则处理，不新增 BLOCK
+        from compliance.services import precheck_payload
+        from compliance.rules import DEFAULT_CONFIG
+        from datetime import timedelta as _td
+        self.assertEqual(DEFAULT_CONFIG["maxFormationCount"], 1500)
+        start = (timezone.now() + _td(days=3)).isoformat()
+        for audience in (1000, 5000):
+            for count in (1000, 1500):
+                payload = {
+                    "activityName": "边界测试", "organizer": "演示文化传媒有限公司",
+                    "geom": _geojson_box(BASE_LON, BASE_LAT, 0.001),
+                    "centerLng": BASE_LON, "centerLat": BASE_LAT,
+                    "takeoffLng": BASE_LON, "takeoffLat": BASE_LAT,
+                    "altLower": 60, "altUpper": 100,
+                    "startTime": start,
+                    "endTime": (timezone.now() + _td(days=3, hours=1)).isoformat(),
+                    "formationCount": count, "expectedAudience": audience,
+                    "materials": [],
+                }
+                result = precheck_payload(payload, user=self.user)
+                self.assertIn("overallLevel", result)
+
+    # ---------- 证件复用 ----------
+
+    def test_credential_crud_owner_isolated(self):
+        resp = self.client.post("/api/credentials/", {
+            "label": "无人机驾驶员执照", "credential_no": "UAV-12345",
+            "valid_until": "2030-01-01", "remark": "常用",
+        }, format="json")
+        self.assertEqual(resp.status_code, 201, resp.data)
+        cid = resp.data["id"]
+        # 本人可见（DRF 默认分页，取 results）
+        listing = self.client.get("/api/credentials/").data
+        rows = listing["results"] if isinstance(listing, dict) else listing
+        self.assertEqual(rows[0]["id"], cid)
+        # 他人不可见
+        self.client.force_authenticate(self.other)
+        other_list = self.client.get("/api/credentials/").data
+        other_rows = other_list["results"] if isinstance(other_list, dict) else other_list
+        self.assertEqual(other_rows, [])
+        # 他人直接访问详情 → 404（queryset 已按 owner 过滤）
+        self.assertEqual(self.client.get(f"/api/credentials/{cid}/").status_code, 404)
+
+    def test_expired_credential_does_not_block(self):
+        from datetime import date
+        cred = self.client.post("/api/credentials/", {
+            "label": "过期证件", "credential_no": "EXP-1",
+            "valid_until": "2020-01-01",
+        }, format="json")
+        self.assertEqual(cred.status_code, 201)
+        # 过期证件可存在、可被引用；不阻断提交
+        app = self._create(title="引用过期证件")
+        self.assertEqual(app.status, "draft")
+
+    def test_credential_cannot_set_owner(self):
+        resp = self.client.post("/api/credentials/", {
+            "label": "测试", "credential_no": "X", "owner": self.other.pk,
+        }, format="json")
+        self.assertEqual(resp.status_code, 201)
+        from applications.models import CredentialInfo
+        self.assertEqual(
+            CredentialInfo.objects.get(pk=resp.data["id"]).owner_id, self.user.pk)

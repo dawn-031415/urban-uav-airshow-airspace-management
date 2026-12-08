@@ -459,3 +459,60 @@ class PrecheckApiBoundaryTests(TestCase):
         response = self.client.post("/api/precheck/", body(geom=bowtie), format="json")
         self.assertEqual(response.status_code, 200)
         self.assertIn(response.data["overallLevel"], ("PASS", "WARN", "BLOCK"))
+
+
+class LoosePrecheckPayloadTests(TestCase):
+    """FR-030：前端 collectFormLoose() 的占位载荷能被既有 /api/precheck/ 受理。
+
+    宽松只在前端用合法占位补齐必填项，后端不新增判定入口、不放宽校验；
+    本测试确认占位值只影响文案、不产生 400，且 findings 结构完整。
+    """
+
+    def setUp(self):
+        self.client = APIClient()
+        self.user = get_user_model().objects.create_user(
+            username="loose-tester", password="test-pass-123",
+            real_name="宽松预审测试", role=get_user_model().Role.APPLICANT)
+        self.client.force_authenticate(user=self.user)
+
+    def loose_payload(self, **overrides):
+        # 对齐 collectFormSafe()+collectFormLoose() 在空表单下的占位输出
+        payload = body(
+            activityName="未命名表演项目",     # 标题占位
+            organizer="个人申请者",            # 主办方占位
+            formationCount=8,                  # 总架数兜底
+            expectedAudience=0,
+            altLower=60, altUpper=100,         # 高度兜底
+            materials=[],                      # 无机位材料
+            drones=[],                         # 无机型行
+        )
+        payload.update(overrides)
+        return payload
+
+    def test_loose_payload_returns_200_with_complete_findings(self):
+        resp = self.client.post("/api/precheck/", self.loose_payload(),
+                                format="json")
+        self.assertEqual(resp.status_code, 200, resp.data)
+        data = resp.data
+        self.assertIn("overallLevel", data)
+        self.assertIn("findings", data)
+        self.assertIsInstance(data["findings"], list)
+        self.assertTrue(data["findings"])
+        for finding in data["findings"]:
+            self.assertIn("ruleId", finding)
+            self.assertIn("level", finding)
+            self.assertIn(finding["level"], ("PASS", "WARN", "BLOCK"))
+
+    def test_loose_payload_endorsed_body_shape(self):
+        # 直接用 body() 以外的最小键集合，确认 PrecheckView 不挑字段顺序
+        minimal = self.loose_payload()
+        resp = self.client.post("/api/precheck/", {"payload": minimal},
+                                format="json")
+        self.assertEqual(resp.status_code, 200, resp.data)
+
+    def test_placeholder_does_not_invent_block_rule(self):
+        # 占位载荷的判定仍来自 rules.precheck，规则版本不变
+        resp = self.client.post("/api/precheck/", self.loose_payload(),
+                                format="json")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.data.get("ruleVersion"), "jx-2026.11.07-r2")
