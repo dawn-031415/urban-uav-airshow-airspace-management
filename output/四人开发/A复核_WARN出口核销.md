@@ -84,7 +84,7 @@ docker compose exec -T backend python manage.py test applications.tests.WarnApiE
 1. **FR-036 唯一待补**：材料清单可视化对照表前端无落点，属 D；上传附件不得显示「材料已核验」、不得改变预审结论。
 2. **前端自检区待 D**：D 应直接读三个新字段渲染 WARN 提示，不复制文案；补 `verify:console` 可见性断言；附件上传仍不改变预审结论展示。
 3. **B 侧 8 个后端入口前端联调**：取消删除按钮、审核员卡片、多机型动态行、附件上传区、PDF 下载按钮、证件回填仍待 D（不影响后端判据）。
-4. **C 补签**：双门户声明措辞差异（C 表与 D 实现均符合 K-22）仍待 C 补签；PDF 页脚按 C 定稿逐字执行。
+4. **C 补签已闭合**：C 于 2026-12-09 本人补签（`feature/c-disclaimer-signoff`，A 已合入），认可 D 实现文案为双门户首屏声明最终口径；PDF 页脚仍按 C §2.1 初稿逐字执行（`export_service.py:FOOTER_DECLARATION` 已核对一致）。
 5. **门禁重设**：418/418 为当前基线；后续新增测试按实测重设并同步全部文档。
 
 签署：A 组长（待签署） / B（待签署）
