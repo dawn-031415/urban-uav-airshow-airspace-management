@@ -98,9 +98,9 @@ export function createHttpClient({ baseUrl, storage, fetchImpl }) {
   async function request(path, options = {}) {
     const {
       method = 'GET', body, auth = true, retry = true,
-      headers = {},
+      headers = {}, responseType = 'json',
     } = options;
-    const h = { Accept: 'application/json', ...headers };
+    const h = { Accept: responseType === 'blob' ? '*/*' : 'application/json', ...headers };
     const isForm = typeof FormData !== 'undefined' && body instanceof FormData;
     if (body !== undefined && !isForm) h['Content-Type'] = 'application/json';
     if (auth) {
@@ -124,17 +124,21 @@ export function createHttpClient({ baseUrl, storage, fetchImpl }) {
       return request(path, { ...options, retry: false });
     }
 
-    const data = await parseBody(res);
     if (!res.ok) {
+      const data = await parseBody(res);
       throw new ApiError(formatError(res.status, data),
         { status: res.status, payload: data });
     }
-    return data;
+    // PDF 等二进制响应不能走 parseBody（会把字节流当文本解析）。
+    if (responseType === 'blob') return res.blob();
+    return parseBody(res);
   }
 
   return {
     request,
     get: (path, options) => request(path, { ...options, method: 'GET' }),
+    getBlob: (path, options) => request(path,
+      { ...options, method: 'GET', responseType: 'blob' }),
     post: (path, body, options) => request(path, { ...options, method: 'POST', body }),
     put: (path, body, options) => request(path, { ...options, method: 'PUT', body }),
     patch: (path, body, options) => request(path, { ...options, method: 'PATCH', body }),

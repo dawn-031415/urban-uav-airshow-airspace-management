@@ -416,3 +416,5 @@
 }
 .reg-review-actions .primary:hover { filter: brightness(.95); }
 .reg-review-actions .ghost:hover { border-color: var(--danger); color: var(--danger); }
+#cReviewerError { flex: 1 1 100%; color: var(--danger); font-size: 12px; }
+#cReviewerError[hidden] { display: none; }

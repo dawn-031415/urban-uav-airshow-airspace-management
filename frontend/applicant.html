@@ -30,6 +30,32 @@
     #apBootGuide h1 { margin: 0 0 10px; font-size: 20px; }
     #apBootGuide p { margin: 0 0 14px; color: #546A83; }
     #apBootGuide code { padding: 3px 7px; border-radius: 5px; background: #EDF3FB; color: #1260AE; }
+    /* 12-04 增量：多机型 / 草稿附件 / 自检与证件复用 */
+    .ap-drone-item { display: grid; grid-template-columns: 1.2fr .6fr 1fr 1fr auto; gap: 10px; align-items: end; padding: 8px 0; border-bottom: 1px dashed #DCE6F2; }
+    .ap-drone-toolbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 8px; }
+    .ap-drone-sum { font-size: 12px; color: #546A83; }
+    .ap-drone-sum.mismatch { color: #B42318; font-weight: 700; }
+    .ap-section-note { margin: 6px 0; font-size: 12px; color: #66798C; line-height: 1.6; }
+    .ap-hint-row { display: flex; gap: 8px; align-items: flex-start; padding: 5px 0; font-size: 13px; }
+    .ap-hint-row .ap-hint-level { flex: 0 0 auto; padding: 1px 7px; border-radius: 10px; font-size: 11px; font-weight: 700; }
+    .ap-hint-level.warn { background: #FFF3D6; color: #8A5A00; }
+    .ap-hint-level.info { background: #E7F6EE; color: #1B7A43; }
+    .ap-material-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .ap-material-list span { padding: 3px 8px; border-radius: 12px; background: #EDF3FB; color: #36516D; font-size: 12px; }
+    .ap-material-list span.uploaded { background: #E7F6EE; color: #1B7A43; }
+    .ap-attach-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 0; border-bottom: 1px solid #E6EEF7; font-size: 12px; }
+    .ap-attach-row a { color: #1260AE; text-decoration: none; }
+    .ap-modal { position: fixed; inset: 0; z-index: 3000; display: grid; place-items: center; padding: 20px; background: rgba(12, 27, 44, .48); }
+    .ap-modal[hidden] { display: none !important; }
+    .ap-modal-card { width: min(440px, 100%); padding: 22px 24px; border-radius: 14px; background: #FFF; color: #17324D; box-shadow: 0 24px 70px rgba(12, 27, 44, .28); font: 14px/1.6 "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif; }
+    .ap-modal-card h3 { margin: 0 0 8px; font-size: 17px; }
+    .ap-modal-card p { margin: 0 0 12px; color: #8A3B17; font-weight: 700; }
+    .ap-modal-card textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #CBD8E6; border-radius: 8px; resize: vertical; font: inherit; }
+    .ap-modal-error { min-height: 18px; margin: 6px 0; color: #B42318; font-size: 12px; }
+    .ap-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+    .ap-modal-actions button { padding: 7px 14px; border-radius: 8px; border: 1px solid #CBD8E6; background: #FFF; color: #17324D; cursor: pointer; }
+    .ap-modal-actions .ap-primary { background: #B42318; border-color: #B42318; color: #FFF; }
+    .ap-credential-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   </style>
 </head>
 <body>
@@ -234,13 +260,58 @@
       </fieldset>
 
       <fieldset>
-        <legend>03 · 机型与操作员</legend>
-        <div class="ap-grid ap-drone-row">
-          <label class="ap-field"><span>机型</span><input id="apDroneModel" class="ap-input" placeholder="例如：M300"></label>
-          <label class="ap-field"><span>架数</span><input id="apDroneQty" class="ap-input" type="number" min="1" value="8"></label>
-          <label class="ap-field"><span>操作员</span><input id="apOperator" class="ap-input" placeholder="姓名"></label>
-          <label class="ap-field"><span>执照编号</span><input id="apLicense" class="ap-input" placeholder="选填"></label>
+        <legend>03 · 机型与操作员（可添加多行）</legend>
+        <div id="apDrones">
+          <div class="ap-drone-item" data-drone-row="1">
+            <label class="ap-field"><span>机型</span><input id="apDroneModel" class="ap-input" data-f="model_name" placeholder="例如：M300"></label>
+            <label class="ap-field"><span>架数</span><input id="apDroneQty" class="ap-input" data-f="quantity" type="number" min="1" value="8"></label>
+            <label class="ap-field"><span>操作员</span><input id="apOperator" class="ap-input" data-f="operator_name" placeholder="姓名"></label>
+            <label class="ap-field"><span>执照编号</span><input id="apLicense" class="ap-input" data-f="operator_license_no" placeholder="选填，可引用常用证件"></label>
+            <button type="button" class="ap-ghost" data-drone-remove="1" aria-label="删除此机型行">删除</button>
+          </div>
         </div>
+        <div class="ap-drone-toolbar">
+          <button type="button" id="apBtnAddDrone" class="ap-ghost">+ 添加机型（最多 10 行）</button>
+          <span id="apDroneSum" class="ap-drone-sum">各行合计 0 / 总架数 0</span>
+        </div>
+        <div class="ap-section-note">总架数为手填值，但必须与各行架数合计一致，否则无法保存或提交。</div>
+      </fieldset>
+
+      <fieldset id="apAttachmentSection" hidden>
+        <legend>04 · 申报材料（草稿态可选上传）</legend>
+        <div class="ap-credential-row">
+          <select id="apAttachCategory" class="ap-input" aria-label="附件类别"></select>
+          <input id="apAttachFile" class="ap-input" type="file" aria-label="选择附件文件">
+          <button type="button" id="apBtnUploadAttach" class="ap-secondary">上传附件</button>
+        </div>
+        <div id="apAttachList" class="ap-attach-list"></div>
+        <div class="ap-section-note">飞行员资格证 / 无人机适航证明等文件全部选填，仅作留档，不参与预审、不映射 M01~M09；提交后只读，本期不提供删除接口。</div>
+      </fieldset>
+
+      <fieldset id="apSelfCheckSection">
+        <legend>05 · 申报要素自检（只提示，不阻断）</legend>
+        <div id="apDeclarationInputs" class="ap-grid">
+          <label class="ap-field"><span>起降场地</span><input id="apTakeoffSite" class="ap-input" data-decl="takeoffSite" placeholder="选填"></label>
+          <label class="ap-field"><span>通信联络</span><input id="apCommContact" class="ap-input" data-decl="commContact" placeholder="选填"></label>
+          <label class="ap-field"><span>频率带宽</span><input id="apFreqBand" class="ap-input" data-decl="freqBand" placeholder="选填"></label>
+          <label class="ap-field"><span>监视保障</span><input id="apSurveillance" class="ap-input" data-decl="surveillance" placeholder="选填"></label>
+          <label class="ap-field"><span>应急处置</span><input id="apEmergencyPlan" class="ap-input" data-decl="emergencyPlan" placeholder="选填"></label>
+          <label class="ap-field"><span>特殊保障</span><input id="apSpecialSupport" class="ap-input" data-decl="specialSupport" placeholder="选填"></label>
+        </div>
+        <label class="ap-field ap-check"><input id="apGroundSafety" type="checkbox"><span>地面安全事项已线下确认（气象、圈层防护、30 米清空、电磁、彩排、保险等）</span></label>
+        <div id="apSelfCheckHints" class="ap-section-note">保存草稿或提交后可查看服务端自检提示；缺项只提示，不影响提交。</div>
+        <div class="ap-credential-row">
+          <select id="apCredentialSelect" class="ap-input" aria-label="常用证件"><option value="">选择常用证件（仅本人）</option></select>
+          <button type="button" id="apBtnApplyCredential" class="ap-ghost">引用证号到当前行</button>
+          <button type="button" id="apBtnAddCredential" class="ap-ghost">新增常用证件</button>
+        </div>
+        <div id="apCredentialForm" class="ap-credential-row" hidden>
+          <input id="apCredLabel" class="ap-input" placeholder="证件名称">
+          <input id="apCredNo" class="ap-input" placeholder="证号">
+          <input id="apCredValid" class="ap-input" type="date" aria-label="有效期至">
+          <button type="button" id="apBtnSaveCredential" class="ap-secondary">保存证件</button>
+        </div>
+        <div id="apCredentialList" class="ap-section-note"></div>
       </fieldset>
 
       <div class="ap-actions">
@@ -296,6 +367,21 @@
 </section>
 
 <div id="apToast" class="ap-toast" hidden></div>
+
+<!-- 取消申请（硬删除）：页面内弹窗，不使用 window.prompt -->
+<div id="apCancelModal" class="ap-modal" hidden role="dialog" aria-modal="true" aria-labelledby="apCancelTitle">
+  <div class="ap-modal-card">
+    <h3 id="apCancelTitle">取消申请（删除）</h3>
+    <p>删除后不可恢复，仅保留独立审计记录。</p>
+    <label for="apCancelReason">取消原因（必填，≤200 字）</label>
+    <textarea id="apCancelReason" rows="4" maxlength="200" placeholder="请说明取消原因"></textarea>
+    <div id="apCancelError" class="ap-modal-error" role="alert"></div>
+    <div class="ap-modal-actions">
+      <button type="button" id="apBtnCancelClose">取消</button>
+      <button type="button" id="apBtnCancelConfirm" class="ap-primary">确认取消并删除</button>
+    </div>
+  </div>
+</div>
 
 <div id="apBootGuide" hidden>
   <div>
