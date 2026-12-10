@@ -276,12 +276,12 @@ docker compose exec backend python manage.py verify_demo             # 14 项模
 docker compose exec backend python manage.py verify_reference        # 43 项参考能力验收（真实库，事务回滚）
 
 cd frontend
-npm test                       # 64 项前端单测（纯函数 / 源码级，无需后端）
+npm test                       # 71 项前端单测（纯函数 / 源码级，无需后端）
 npm run verify:closure         # 32 项真实 HTTP 闭环（需后端运行）
 npm run verify:ui              # 18 项 jsdom UI 交互闭环（需后端运行）
 npm run verify:flow            # 20 项主流程 UI 闭环（内存后端，不写库）
 npm run verify:boot            # 8 项启动方式浏览器回归（file:// 兜底、自动跳转、登录后启动）
-npm run verify:console         # 20 项四视图 + 双门户浏览器回归（需后端）
+npm run verify:console         # 23 项四视图 + 双门户浏览器回归（需后端）
 npm run verify:portals         # 10 项双门户结构与系统管理员权限验收（需后端）
 npm run verify:approval        # 6 项系统管理员预审通过端到端验收（真实浏览器，会留 1 份演示申请）
 npm run verify:live-check      # 6 项实时冲突提示回归（先起 Vite 5173）
@@ -289,7 +289,7 @@ npm run verify:precheck-form   # 8 项预审结果与表单保留浏览器回归
 npm run build                  # 双入口生产构建（index.html + applicant.html）
 ```
 
-> 统一门禁为 **14 条 428/428**（后端 234 = 157 单测 + 14 + 20 + 43；前端 194 = 71 + 23 + 18 + 32 + 8 + 10 + 6 + 6；2026-12-01 FR-030 新增 6 项、2026-12-07 FR-033 新增 3 项、2026-12-10 D 侧增量新增 7 项单测且 `verify:console` 20→23、2026-12-08 B 侧新增 46 + 11 项后端单测；历史 418/407/361/358/352/341/339 见测试报告 §13.2/§13.1/§13/§7/§10/§12），固定执行顺序见
+> 统一门禁为 **14 条 428/428**（后端 234 = 157 单测 + 14 + 20 + 43；前端 194 = 71 + 23 + 18 + 32 + 8 + 10 + 6 + 6；2026-12-01 FR-030 新增 6 项、2026-12-07 FR-033 新增 3 项、2026-12-10 D 侧增量新增 7 项单测且 `verify:console` 20→23、2026-12-08 B 侧新增 46 + 11 项后端单测；历史 418/407/361/358/352/341/339 见测试报告 §13.3/§13.2/§13.1/§13/§7/§10/§12），固定执行顺序见
 > `output/四人开发/test-report-本期.md` §7。另增补充回归 `npm run verify:precheck-form`（8/8，FR-030，不计入 14 条门禁）；
 > 2026-12-08 B 侧 `feature/cxl-b-backend` 与 `feature/b-warn-api-exit` 后端合入：契约升 V1.5（主表 23 条 / 映射 41 行，原 §7 规划端点已迁入），
 > FR 追踪 40 行中 **40 条已覆盖 / 0 条待补**。A 按固定顺序全量复跑，
@@ -319,7 +319,7 @@ npm run verify:closure       # 32 项真实 HTTP 闭环
 npm run verify:ui            # 18 项 jsdom UI 交互闭环
 npm run verify:flow          # 20 项主流程 UI 闭环（内存后端，不写库）
 npm run verify:boot          # 8 项启动方式浏览器回归（file:// 兜底、自动跳转、登录后启动）
-npm run verify:console       # 20 项四视图 + 双门户浏览器回归（需后端）
+npm run verify:console       # 23 项四视图 + 双门户浏览器回归（需后端）
 npm run verify:portals       # 10 项双门户结构与系统管理员权限（需后端）
 npm run verify:approval      # 6 项系统管理员预审 E2E（需后端；会留 1 份演示申请，测后清理）
 npm run capture:flow         # Edge headless 实拍界面预览（需 dev server + 后端）

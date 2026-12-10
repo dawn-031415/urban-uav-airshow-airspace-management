@@ -268,3 +268,18 @@ API 流式下载、提交、管理员队列与批复、备案编号、审核记�
 - **引用校正**：C 记录 §7 原引用的 `A侧_*.md` 三个文件名不存在（实际为 `A复核_*.md`），A 集成复核时只校正文件名与章节号，未改动 C 的补签结论与范围。
 - **门禁影响**：零。本次为纯文档补签，不触及代码、不新增测试；14 条门禁仍为 **418/418**（后端 234 + 前端 184），F11 8/8，无需重跑。
 - **剩余待补**：FR-036 材料清单对照表（纯前端属 D），以及 D 前端自检区读取 P07 三个新字段、B 侧 8 个后端入口的前端联调。远端当前无 D 的新分支。
+
+### 13.5 2026-12-10 D 前端增量合入后的全量复跑
+
+- **合入内容**：`feature/d-cancel-reviewers`（D 侧 12-04 前端增量七块，1 提交 / 22 文件 / +1059 -62）以 `--no-ff` 合入 main，基于 13bd74c，A 侧已先合入 C 补签（2295f00），合并预检零冲突。
+- **落地功能**：§2.1 cancelHard 硬删除取消 + 原因弹窗（WARN 不 BLOCK）；§2.2 管理员内部预审员管理卡片（仅 admin 可见，创建/停用/启用闭环）；§2.5 多机型动态行 1~10 行 + 合计一致性校验；§2.6 草稿附件上传区（`pilot_license`/`uav_license`，提交后只读）；§2.8 申报包 PDF blob 下载 + 附件目录 + 自检区 + 材料清单对照表（FR-036 核销）；§2.9 证件复用 + 五个 hint 字段展示，全部 WARN 不 BLOCK。
+- **依赖改动**：`http.js` 新增 `getBlob`（二进制不误走 JSON 解析）；新增 `src/api/credentials.js`、`src/views/reviewer-management.js`、`tests/d-increments.test.js`（7 项）。
+- **门禁实测（A 按固定顺序全量复跑，全绿，与 D 自测一致）**：
+  - 后端 B1 `test accounts compliance applications` **157/157**；B2 `verify_demo` **14/14**；B3 `verify_api` **20/20**；B4 `verify_reference` **43/43**（合计 **234/234**）。
+  - 前端 F1 `npm test` **71/71**（D 新增 7 项）；F3 `verify:closure` **32/32**；F4 `verify:ui` **18/18**；F5 `verify:flow` **20/20**；F6 `verify:boot` **8/8**；F7 `verify:console` **23/23**（20→23，新增角色守卫/管理员卡片/取消弹窗与动态行断言，截图关闭）；F8 `verify:portals` **10/10**；F9 `verify:approval` **6/6**；F10 `verify:live-check` **6/6**（合计 **194/194**）；F2 `npm run build` 双入口成功。
+  - 14 条门禁实测 **428/428**（后端 234 + 前端 184→194）；补充回归 F11 `verify:precheck-form` **8/8**，不入门禁。
+- **清理**：F9 生成的申请 #413 已硬删除；库内保留 4 个演示账号与 #330 / #331 两份历史演示申请（按日期隔离），credentials / attachments 均为 0；复测 B2 14/14、B3 20/20。
+- **FR 状态变更**：FR-036（附件与材料清单联动）由「待补」转「已覆盖」——`materialChecklistHTML` 按已上传/建议补充只读展示，不显示「材料已核验」、不参与预审；追踪统计 39/1 → **40/0，全部覆盖**。
+- **红线复核**：`git diff 13bd74c..HEAD -- backend/` 与 `backend/compliance/rules.py` 零 diff；前端未复制 75/55/30、maxFormationCount 等阈值，判定真源仍唯一在 `rules.py`；WARN 字段前端只做 `level`/`message` 归一化展示，不新增 BLOCK。
+- **A 集成修正**：D 分支基于 13bd74c，记录中「C 补签仍待回填」为信息滞后（C 已于 12-09 补签并合入），A 已校正；`fr-trace.md` §口径行遗漏的 418→428 演进、README 历史章节索引同步补齐。
+- **截图说明**：D 记录列出的 22~25 / 33~35 等截图为 D 本地产物，按 `.gitignore` 的 `/output/*` 规则不入库（仓库内截图数为 0，含历史截图），不影响门禁；如需归档须由 D 另行交付。
