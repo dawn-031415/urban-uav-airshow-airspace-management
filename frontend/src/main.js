@@ -20,6 +20,7 @@ import { mountFlow } from './views/flow.js';
 import { mountConsole } from './views/console.js';
 import { mountCommand } from './views/command.js';
 import { mountAccountReview } from './views/account-review.js';
+import { mountReviewerManagement } from './views/reviewer-management.js';
 import { $, setStatus } from './ui.js';
 import { PORTAL, guardPortal, isInternalUser } from './roles.js';
 
@@ -65,6 +66,7 @@ function setView(name) {
   } else if (activeView === 'console') {
     consoleView.activate();
     accountReview.activate();
+    reviewerManagement.activate();
     setStatus('运行概览：KPI / 合规预审 / 材料核验 / 规则配置');
   } else if (activeView === 'command') {
     commandView.activate();
@@ -125,6 +127,7 @@ const workbench = mountWorkbench({
     consoleView.leave();
     commandView.leave();
     accountReview.leave();
+    reviewerManagement.leave();
     setView('console');
     clearReviewInbox();
     showLogin();
@@ -141,6 +144,7 @@ const flow = mountFlow({
 const consoleView = mountConsole({ service: applicationService, config, client });
 const commandView = mountCommand({ client });
 const accountReview = mountAccountReview({ client });
+const reviewerManagement = mountReviewerManagement({ client });
 
 const login = mountLogin({
   auth,
@@ -151,7 +155,7 @@ const login = mountLogin({
       // 附加视图加载失败不应把已登录的用户踢回登录页
       for (const [label, view] of [
         ['申请流程', flow], ['运行概览', consoleView], ['指挥中心', commandView],
-        ['注册账号预审', accountReview],
+        ['注册账号预审', accountReview], ['内部预审员管理', reviewerManagement],
       ]) {
         try { await view.enter(me); }
         catch (err) { setStatus(`${label}数据加载失败：${err.message}`, 'error'); }
@@ -164,6 +168,7 @@ const login = mountLogin({
       consoleView.leave();
       commandView.leave();
       accountReview.leave();
+      reviewerManagement.leave();
       showLogin();
       throw err;   // 交给登录视图展示错误
     }
@@ -183,7 +188,7 @@ async function boot() {
       await workbench.enter(me);
       for (const [label, view] of [
         ['申请流程', flow], ['运行概览', consoleView], ['指挥中心', commandView],
-        ['注册账号预审', accountReview],
+        ['注册账号预审', accountReview], ['内部预审员管理', reviewerManagement],
       ]) {
         try { await view.enter(me); }
         catch (err) { setStatus(`${label}数据加载失败：${err.message}`, 'error'); }

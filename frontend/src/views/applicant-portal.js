@@ -6,11 +6,13 @@
  * 判定逻辑仍以服务端为准，本模块只负责表单归一化、展示与动作派发。
  */
 import {
-  STATUS, STATUS_META, defaultApplicationForm, toApplicationPayload,
-  validateApplicationForm, parseRingInput, shrinkRing, normalizeConflicts,
-  conflictFromError, normalizePrecheck, availableActions, formatDateTime,
-  formatRange, applicationSummary,
+  STATUS, STATUS_META, ATTACHMENT_CATEGORIES, DECLARATION_FIELDS,
+  defaultApplicationForm, toApplicationPayload, validateApplicationForm,
+  parseRingInput, shrinkRing, normalizeConflicts, conflictFromError,
+  normalizePrecheck, normalizeHint, availableActions, formatDateTime,
+  formatRange, formatBytes, applicationSummary,
 } from '../api/applications.js';
+import { createCredentialService } from '../api/credentials.js';
 import { normalizeComplianceResult, FINDING_LABEL } from '../api/compliance.js';
 import { initAdapter } from '../map/adapter.js';
 import { createAreaService } from '../api/areas.js';
@@ -52,6 +54,107 @@ function statusPill(status) {
   return `<span class="ap-status ${esc(meta.tone)}">${esc(meta.label)}</span>`;
 }
 
+/* ---------- 12-04 增量：多机型 / 提示 / 附件 / 下载 的纯展示工具 ---------- */
+
+function droneRowHTML(row, index) {
+  const d = row || {};
+  const suffix = index === 1 ? '' : `_${index}`;
+  return `<div class="ap-drone-item" data-drone-row="${index}">
+    <label class="ap-field"><span>机型</span><input id="apDroneModel${suffix}" class="ap-input" data-f="model_name" value="${esc(d.model_name || '')}" placeholder="例如：M300"></label>
+    <label class="ap-field"><span>架数</span><input id="apDroneQty${suffix}" class="ap-input" data-f="quantity" type="number" min="1" value="${num(d.quantity, 1)}"></label>
+    <label class="ap-field"><span>操作员</span><input id="apOperator${suffix}" class="ap-input" data-f="operator_name" value="${esc(d.operator_name || '')}" placeholder="姓名"></label>
+    <label class="ap-field"><span>执照编号</span><input id="apLicense${suffix}" class="ap-input" data-f="operator_license_no" value="${esc(d.operator_license_no || '')}" placeholder="选填，可引用常用证件"></label>
+    <button type="button" class="ap-ghost" data-drone-remove="${index}" aria-label="删除第 ${index} 行">删除</button>
+  </div>`;
+}
+
+function collectDroneRows() {
+  const rows = Array.from(document.querySelectorAll('#apDrones .ap-drone-item') || []);
+  return rows.map(row => {
+    const value = key => row.querySelector(`[data-f="${key}"]`)?.value || '';
+    return {
+      model_name: value('model_name').trim(),
+      quantity: num(value('quantity'), 1),
+      operator_name: value('operator_name').trim(),
+      operator_license_no: value('operator_license_no').trim(),
+      operator_phone: '',
+      remark: '',
+    };
+  });
+}
+
+const DECL_IDS = Object.freeze({
+  takeoffSite: 'apTakeoffSite', commContact: 'apCommContact',
+  freqBand: 'apFreqBand', surveillance: 'apSurveillance',
+  emergencyPlan: 'apEmergencyPlan', specialSupport: 'apSpecialSupport',
+});
+
+function declarationSnapshot() {
+  return Object.fromEntries(DECLARATION_FIELDS.map(({ key }) =>
+    [key, $(DECL_IDS[key])?.value || '']));
+}
+
+function hintRow(label, raw) {
+  const h = normalizeHint(raw);
+  if (!h.message) return '';
+  const warn = h.level === 'WARN';
+  const extra = h.missingFields.length ? `（建议补充：${esc(h.missingFields.join('、'))}）` : '';
+  return `<div class="ap-hint-row"><span class="ap-hint-level ${warn ? 'warn' : 'info'}">${warn ? '提示' : '已具备'}</span>
+    <span><b>${esc(label)}：</b>${esc(h.message)}${extra}</span></div>`;
+}
+
+function hintsHTML(app) {
+  if (!app) return '';
+  return [
+    hintRow('申报要素', app.declaration_hint),
+    hintRow('地面安全', app.ground_safety_hint),
+    hintRow('附件留档', app.attachment_hint),
+    hintRow('申报时限', app.deadline_hint),
+    hintRow('申报路径', app.jurisdiction_hint),
+  ].join('');
+}
+
+function materialChecklistHTML(attachments) {
+  const uploaded = new Set((attachments || []).map(a => a.category));
+  const items = ATTACHMENT_CATEGORIES.filter(c =>
+    c.value === 'pilot_license' || c.value === 'uav_license');
+  return `<div class="ap-material-list">${items.map(c =>
+    `<span class="${uploaded.has(c.value) ? 'uploaded' : ''}">${esc(c.label)} · ${uploaded.has(c.value) ? '已上传' : '建议补充'}</span>`
+  ).join('')}</div>`;
+}
+
+function attachmentListHTML(app) {
+  const list = Array.isArray(app?.attachments) ? app.attachments : [];
+  if (!list.length) return '<div class="ap-section-note">暂无附件材料。</div>';
+  return list.map(a => {
+    const cat = ATTACHMENT_CATEGORIES.find(c => c.value === a.category);
+    return `<div class="ap-attach-row">
+      <b>${esc(a.original_name || '附件')}</b>
+      <span>${esc(cat?.label || a.category || '其他')}</span>
+      <span>${esc(formatBytes(a.size_bytes))}</span>
+      <span title="${esc(a.sha256 || '')}">SHA-256 ${esc((a.sha256 || '').slice(0, 12) || '—')}</span>
+      <button type="button" class="ap-ghost" data-attach-download="${a.id}" data-app-id="${app.id}">下载</button>
+    </div>`;
+  }).join('');
+}
+
+function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function exportFilename(app) {
+  const no = String(app?.application_no || `APP${app?.id || 0}`)
+    .replace(/[^\w\u4e00-\u9fa5-]/g, '_');
+  return `${no}_申报包.pdf`;
+}
+
 export function mountApplicantPortal({ auth, client, applicationService, complianceService, config }) {
   let me = null;
   let allApps = [];
@@ -59,6 +162,9 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
   let toastTimer = null;
   let formSaveTimer = null;
   let statusLockUntil = 0;
+  let pendingCancelId = null;
+  let credentials = [];
+  let currentApp = null;
 
   // 选区画板状态：currentRing 是画板 / 提交 / 详情回读的单一数据源（WGS84）。
   let adapter = null;
@@ -71,6 +177,7 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
   let liveTimer = null;
   let liveSeq = 0;
   const areaSvc = createAreaService(client, config.apiBase);
+  const credentialSvc = createCredentialService(client);
 
   function setStatus(text, kind = '') {
     const bar = $('apStatusBar');
@@ -204,17 +311,8 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
   /** 宽松预审表单：必填项缺失时用合法占位，只让几何 / 时段规则真正生效。 */
   function collectFormLoose() {
     const form = collectFormSafe();
-    const drone = {
-      model_name: $('apDroneModel').value.trim(),
-      quantity: num($('apDroneQty').value, 1),
-      operator_name: $('apOperator').value.trim(),
-      operator_license_no: $('apLicense').value.trim(),
-      operator_phone: '',
-      remark: '',
-    };
-    if (drone.model_name || drone.operator_name || drone.operator_license_no) {
-      form.drones = [drone];
-    }
+    form.drones = collectDroneRows().filter(d =>
+      d.model_name || d.operator_name || d.operator_license_no);
     return form;
   }
 
@@ -232,12 +330,9 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
       expectedAudience: $('apAudience').value,
       isNight: $('apNight').checked,
       ring: currentRing,
-      drone: {
-        model_name: $('apDroneModel').value,
-        quantity: $('apDroneQty').value,
-        operator_name: $('apOperator').value,
-        operator_license_no: $('apLicense').value,
-      },
+      drones: collectDroneRows(),
+      ...declarationSnapshot(),
+      groundSafetyConfirmed: Boolean($('apGroundSafety')?.checked),
     };
   }
 
@@ -270,8 +365,10 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
         maxAltitudeM: num(m.maxAltitudeM, 100), droneTotal: num(m.droneTotal, 8),
         expectedAudience: num(m.expectedAudience, 0), isNight: Boolean(m.isNight),
         ring: Array.isArray(m.ring) ? m.ring : [],
-        drones: m.drone && (m.drone.model_name || m.drone.operator_name)
-          ? [m.drone] : [],
+        drones: Array.isArray(m.drones) ? m.drones
+          : (m.drone && (m.drone.model_name || m.drone.operator_name) ? [m.drone] : []),
+        ...Object.fromEntries(DECLARATION_FIELDS.map(({ key }) => [key, m[key] || ''])),
+        groundSafetyConfirmed: Boolean(m.groundSafetyConfirmed),
       });
       return true;
     } catch { return false; }
@@ -439,11 +536,32 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
       setMapStatus(currentRing.length
         ? `已载入 ${currentRing.length} 个顶点（WGS84）` : '尚未选择飞行区域');
     }
-    const drone = (model.drones || [])[0] || {};
-    $('apDroneModel').value = drone.model_name || '';
-    $('apDroneQty').value = drone.quantity ?? 8;
-    $('apOperator').value = drone.operator_name || '';
-    $('apLicense').value = drone.operator_license_no || '';
+    renderDroneRows(model.drones);
+    for (const { key } of DECLARATION_FIELDS) {
+      const node = $(DECL_IDS[key]);
+      if (node) node.value = model[key] || '';
+    }
+    const ground = $('apGroundSafety');
+    if (ground) ground.checked = Boolean(model.groundSafetyConfirmed);
+    updateDroneSum();
+  }
+
+  function renderDroneRows(drones) {
+    const list = Array.isArray(drones) && drones.length ? drones.slice(0, 10) : [{}];
+    const box = $('apDrones');
+    if (box) box.innerHTML = list.map((d, i) => droneRowHTML(d, i + 1)).join('');
+    updateDroneSum();
+  }
+
+  function updateDroneSum() {
+    const sum = collectDroneRows()
+      .filter(d => d.model_name || d.operator_name || d.operator_license_no)
+      .reduce((n, d) => n + d.quantity, 0);
+    const total = num($('apDroneTotal')?.value, 0);
+    const label = $('apDroneSum');
+    if (!label) return;
+    label.textContent = `各行合计 ${sum} / 总架数 ${total}`;
+    label.classList.toggle('mismatch', sum !== total);
   }
 
   function resetForm({ emptyRing = false } = {}) {
@@ -474,14 +592,9 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
       expectedAudience: num($('apAudience').value, 0),
       isNight: $('apNight').checked,
       ring,
-      drones: [{
-        model_name: $('apDroneModel').value.trim(),
-        quantity: num($('apDroneQty').value, 1),
-        operator_name: $('apOperator').value.trim(),
-        operator_license_no: $('apLicense').value.trim(),
-        operator_phone: '',
-        remark: '',
-      }],
+      drones: collectDroneRows(),
+      ...declarationSnapshot(),
+      groundSafetyConfirmed: Boolean($('apGroundSafety')?.checked),
     };
     const check = validateApplicationForm(form);
     if (!check.ok) {
@@ -490,6 +603,113 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
       throw new Error(check.reason);
     }
     return form;
+  }
+
+  function populateAttachmentCategories() {
+    const select = $('apAttachCategory');
+    if (!select || select.dataset.filled) return;
+    select.innerHTML = ATTACHMENT_CATEGORIES.map(c =>
+      `<option value="${esc(c.value)}">${esc(c.label)}</option>`).join('');
+    select.dataset.filled = '1';
+  }
+
+  async function refreshAttachmentArea() {
+    if (!editingId) {
+      $('apAttachmentSection').hidden = true;
+      return;
+    }
+    try {
+      currentApp = await applicationService.get(editingId);
+      $('apAttachmentSection').hidden = currentApp.status !== STATUS.DRAFT;
+      $('apAttachList').innerHTML = attachmentListHTML(currentApp);
+      $('apSelfCheckHints').innerHTML = hintsHTML(currentApp) || '服务端暂无自检提示。';
+    } catch (err) { notify(`附件列表加载失败：${err.message}`); }
+  }
+
+  async function uploadAttachment() {
+    if (!editingId) { notify('请先保存草稿，再上传附件'); return; }
+    const input = $('apAttachFile');
+    const file = input?.files?.[0];
+    if (!file) { notify('请先选择要上传的文件'); return; }
+    const category = $('apAttachCategory')?.value || 'other';
+    try {
+      await applicationService.upload(editingId, file, category);
+      input.value = '';
+      notify('附件已上传（仅留档，不参与预审）');
+      await refreshAttachmentArea();
+      await loadMine();
+    } catch (err) {
+      notify(err.status === 400 ? '附件上传失败：仅草稿态可上传，或文件不符合要求'
+        : `附件上传失败：${err.message}`);
+    }
+  }
+
+  async function downloadAttachment(appId, attId) {
+    try {
+      const blob = await applicationService.downloadAttachment(appId, attId);
+      downloadBlob(blob, `attachment_${attId}`);
+    } catch (err) { notify(`下载失败：${err.message}`); }
+  }
+
+  async function loadCredentials() {
+    try {
+      credentials = await credentialSvc.list();
+    } catch { credentials = []; }
+    renderCredentialOptions();
+  }
+
+  function renderCredentialOptions() {
+    const select = $('apCredentialSelect');
+    if (!select) return;
+    select.innerHTML = '<option value="">选择常用证件（仅本人）</option>'
+      + credentials.map(c => `<option value="${c.id}">${esc(c.label)} · ${esc(c.credential_no)}${
+        credentialSvc.isExpired(c) ? '（已过期，仍可引用）' : ''}</option>`).join('');
+    const list = $('apCredentialList');
+    if (!list) return;
+    list.innerHTML = credentials.length
+      ? `已保存 ${credentials.length} 条常用证件。`
+        + credentials.map(c => `<span>${esc(c.label)} · ${esc(c.credential_no)}`
+          + `<button type="button" data-credential-remove="${c.id}">删除</button></span>`).join('')
+      : '暂无常用证件，可新增后引用证号。';
+  }
+
+  function applyCredential() {
+    const id = Number($('apCredentialSelect')?.value);
+    const item = credentials.find(c => c.id === id);
+    if (!item) { notify('请先选择一条常用证件'); return; }
+    const target = document.querySelector('#apDrones .ap-drone-item [data-f="operator_license_no"]');
+    credentialSvc.fillTarget(target, item);
+    notify(credentialSvc.isExpired(item)
+      ? '已回填证号；证件已过期，但仍可提交（仅提示）'
+      : '证号已回填到第一行执照编号');
+  }
+
+  async function saveCredential() {
+    const payload = {
+      label: $('apCredLabel')?.value,
+      credentialNo: $('apCredNo')?.value,
+      validUntil: $('apCredValid')?.value,
+    };
+    if (!payload.label || !payload.credentialNo) {
+      notify('证件名称与证号为必填'); return;
+    }
+    try {
+      await credentialSvc.create(payload);
+      $('apCredLabel').value = '';
+      $('apCredNo').value = '';
+      $('apCredValid').value = '';
+      $('apCredentialForm').hidden = true;
+      notify('常用证件已保存');
+      await loadCredentials();
+    } catch (err) { notify(`保存证件失败：${err.message}`); }
+  }
+
+  async function removeCredential(id) {
+    try {
+      await credentialSvc.remove(id);
+      notify('常用证件已删除');
+      await loadCredentials();
+    } catch (err) { notify(`删除证件失败：${err.message}`); }
   }
 
   /** 服务端 /api/precheck/ 的参考结构载荷（组织单位必填）。 */
@@ -599,6 +819,7 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
       if (actions.canEdit) buttons.push(`<button type="button" data-action="edit" data-id="${s.id}">编辑草稿</button>`);
       if (actions.canRevise) buttons.push(`<button type="button" data-action="revise" data-id="${s.id}">退回草稿修改</button>`);
       if (actions.canCancel) buttons.push(`<button type="button" data-action="cancel" data-id="${s.id}">撤销申请</button>`);
+      if (actions.canCancelHard) buttons.push(`<button type="button" class="ap-danger" data-action="cancel-hard" data-id="${s.id}">取消申请（删除）</button>`);
       if (actions.canDelete) buttons.push(`<button type="button" class="ap-danger" data-action="delete" data-id="${s.id}">删除草稿</button>`);
       return `
         <article class="ap-app-card">
@@ -631,6 +852,7 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
   }
 
   function renderDetail(app) {
+    currentApp = app;
     const s = applicationSummary(app);
     const actions = availableActions(app, me);
     const reviews = (app.reviews || []).map(r => `
@@ -640,18 +862,32 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
     const conditions = Array.isArray(app.conditions_json)
       ? app.conditions_json.join('；')
       : (typeof app.conditions_json === 'string' ? app.conditions_json : '');
+    const drones = (app.drones || []).map(d =>
+      `${esc(d.model_name || '—')} × ${num(d.quantity, 0)} 架（${esc(d.operator_name || '操作员未填')}）`).join('；');
     const buttons = [];
     if (actions.canPrecheck) buttons.push(`<button type="button" data-action="precheck" data-id="${app.id}">合规预检</button>`);
     if (actions.canSubmit) buttons.push(`<button type="button" data-action="submit" data-id="${app.id}">提交申报</button>`);
     if (actions.canEdit) buttons.push(`<button type="button" data-action="edit" data-id="${app.id}">编辑草稿</button>`);
     if (actions.canRevise) buttons.push(`<button type="button" data-action="revise" data-id="${app.id}">退回草稿修改</button>`);
     if (actions.canCancel) buttons.push(`<button type="button" data-action="cancel" data-id="${app.id}">撤销申请</button>`);
+    if (actions.canCancelHard) buttons.push(`<button type="button" class="ap-danger" data-action="cancel-hard" data-id="${app.id}">取消申请（删除）</button>`);
+    if (app.id) buttons.push(`<button type="button" data-action="export" data-id="${app.id}">导出申报包（PDF）</button>`);
     $('apDetailBody').innerHTML = `
       <div class="ap-detail-grid">
         <div><span>申报编号</span><b>${esc(s.no)}</b></div>
         <div><span>当前状态</span><b>${esc(s.statusLabel)}</b></div>
         <div><span>飞行时段</span><b>${esc(s.window)}</b></div>
         <div><span>活动类型</span><b>${esc(s.purpose || '—')}</b></div>
+        <div><span>机型明细</span><b>${drones || '—'}</b></div>
+      </div>
+      <div class="ap-block"><h4>申报要素自检（只提示，不阻断）</h4>
+        ${hintsHTML(app) || '<div class="ap-section-note">暂无自检提示。</div>'}
+      </div>
+      <div class="ap-block"><h4>材料清单对照（留档，不代表已核验）</h4>
+        ${materialChecklistHTML(app.attachments)}
+      </div>
+      <div class="ap-block"><h4>附件目录</h4>
+        ${attachmentListHTML(app)}
       </div>
       <div class="ap-block"><h4>预审记录</h4>
         ${reviews || '<div class="ap-review-row"><b>—</b><span>尚无预审记录</span></div>'}
@@ -671,6 +907,44 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
     } catch (err) { notify(err.message); }
   }
 
+  function openCancelModal(id) {
+    pendingCancelId = id;
+    $('apCancelReason').value = '';
+    $('apCancelError').textContent = '';
+    $('apCancelModal').hidden = false;
+    $('apCancelReason').focus();
+  }
+
+  function closeCancelModal() {
+    pendingCancelId = null;
+    $('apCancelModal').hidden = true;
+  }
+
+  async function confirmCancelHard() {
+    const reason = $('apCancelReason').value.trim();
+    if (!reason) {
+      $('apCancelError').textContent = '请填写取消原因';
+      return;
+    }
+    if (reason.length > 200) {
+      $('apCancelError').textContent = '取消原因不能超过 200 字';
+      return;
+    }
+    try {
+      await applicationService.cancelHard(pendingCancelId, reason);
+      closeCancelModal();
+      $('apDetail').hidden = true;
+      notify('申请已取消，记录已删除（仅保留独立审计记录）');
+      await loadMine();
+    } catch (err) {
+      $('apCancelError').textContent = err.status === 400
+        ? '请填写取消原因；草稿请使用「删除草稿」'
+        : err.status === 403
+          ? '只能操作本人创建的申请，或需系统管理员权限'
+          : (err.message || '取消失败，请稍后重试');
+    }
+  }
+
   async function runListAction(action, id) {
     const box = $('apDetailReport');
     try {
@@ -678,6 +952,7 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
       if (action === 'edit') {
         const app = await applicationService.get(id);
         editingId = app.id;
+        currentApp = app;
         fillForm({
           title: app.title, purpose: app.purpose, description: app.description,
           startLocal: toLocalInput(app.start_time), endLocal: toLocalInput(app.end_time),
@@ -685,7 +960,10 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
           expectedAudience: app.expected_audience, isNight: app.is_night,
           ring: ringOf(app.flight_area),
           drones: app.drones || [],
+          ...Object.fromEntries(DECLARATION_FIELDS.map(({ key, server }) => [key, app[server] || ''])),
+          groundSafetyConfirmed: Boolean(app.ground_safety_confirmed),
         });
+        await refreshAttachmentArea(app);
         const hint = $('apEditingHint');
         hint.textContent = `正在编辑草稿 #${app.id}（${app.application_no || '无申报编号'}）；保存后将更新这份申请。`;
         hint.hidden = false;
@@ -723,6 +1001,14 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
         notify('申请已撤销');
         await loadMine();
         return openDetail(id);
+      }
+      if (action === 'cancel-hard') return openCancelModal(id);
+      if (action === 'export') {
+        const blob = await applicationService.exportPackage(id);
+        const app = currentApp?.id === id ? currentApp : await applicationService.get(id);
+        downloadBlob(blob, exportFilename(app));
+        notify('申报包 PDF 已开始下载');
+        return;
       }
       if (action === 'delete') {
         if (!window.confirm('确认删除这份草稿？不可恢复。')) return;
@@ -763,8 +1049,9 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
       hint.textContent = `草稿已保存：#${app.id}。可继续修改或提交申报。`;
       hint.hidden = false;
       clearFormCache();
-      notify(editingId ? '草稿已保存' : '草稿已创建');
+      notify(editingId ? '草稿已保存，可继续上传附件' : '草稿已创建，可继续上传附件');
       await loadMine();
+      await refreshAttachmentArea();
     } catch (err) {
       setStatus(`保存草稿失败：${err.message}`, 'error');
       notify(err.message);
@@ -795,6 +1082,7 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
         throw err;
       }
       clearFormCache();
+      $('apAttachmentSection').hidden = true;
       notify('申请已提交申报');
       setStatus('申请已提交，等待内部人员预审', 'success');
       await loadMine();
@@ -913,6 +1201,63 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
     $('apDetailBody').addEventListener('click', ev => {
       const btn = ev.target.closest('button[data-action]');
       if (btn) runListAction(btn.dataset.action, Number(btn.dataset.id));
+    });
+
+    /* ---------- 12-04 增量交互 ---------- */
+    populateAttachmentCategories();
+    $('apDrones')?.addEventListener('click', ev => {
+      const btn = ev.target.closest('button[data-drone-remove]');
+      if (!btn) return;
+      const rows = Array.from(document.querySelectorAll('#apDrones .ap-drone-item'));
+      if (rows.length <= 1) { notify('至少保留一行机型'); return; }
+      btn.closest('.ap-drone-item').remove();
+      Array.from(document.querySelectorAll('#apDrones .ap-drone-item'))
+        .forEach((row, i) => { row.dataset.droneRow = String(i + 1); });
+      updateDroneSum();
+      scheduleFormCache();
+    });
+    $('apBtnAddDrone')?.addEventListener('click', () => {
+      const rows = Array.from(document.querySelectorAll('#apDrones .ap-drone-item'));
+      if (rows.length >= 10) { notify('最多添加 10 行机型'); return; }
+      const box = $('apDrones');
+      box.insertAdjacentHTML('beforeend', droneRowHTML({}, rows.length + 1));
+      updateDroneSum();
+      scheduleFormCache();
+    });
+    $('apDroneTotal')?.addEventListener('input', updateDroneSum);
+    $('apBtnCancelClose')?.addEventListener('click', closeCancelModal);
+    $('apBtnCancelConfirm')?.addEventListener('click', () => { confirmCancelHard().catch(() => {}); });
+    $('apCancelModal')?.addEventListener('click', ev => {
+      if (ev.target === $('apCancelModal')) closeCancelModal();
+    });
+    $('apBtnUploadAttach')?.addEventListener('click', () => { uploadAttachment().catch(() => {}); });
+    $('apDetailBody')?.addEventListener('click', ev => {
+      const btn = ev.target.closest('button[data-attach-download]');
+      if (!btn) return;
+      downloadAttachment(Number(btn.dataset.appId), Number(btn.dataset.attachDownload)).catch(err => notify(err.message));
+    });
+    $('apCredentialSelect')?.addEventListener('change', ev => {
+      const c = credentials.find(item => String(item.id) === ev.target.value);
+      if (!c) return;
+      const note = credentialSvc.isExpired(c)
+        ? '该证件已过期，但仍可引用；不影响提交。' : '已引用证件号码';
+      notify(note);
+    });
+    $('apBtnApplyCredential')?.addEventListener('click', () => {
+      const c = credentials.find(item => String(item.id) === $('apCredentialSelect').value);
+      if (!c) { notify('请先选择一条常用证件'); return; }
+      const target = document.querySelector('#apDrones .ap-drone-item [data-f="operator_license_no"]');
+      credentialSvc.fillTarget(target, c);
+      notify(credentialSvc.isExpired(c)
+        ? '已引用过期证件号码（仅文本，不阻断提交）' : '已引用证件号码');
+    });
+    $('apBtnAddCredential')?.addEventListener('click', () => {
+      $('apCredentialForm').hidden = !$('apCredentialForm').hidden;
+    });
+    $('apBtnSaveCredential')?.addEventListener('click', () => { saveCredential().catch(() => {}); });
+    $('apCredentialList')?.addEventListener('click', ev => {
+      const btn = ev.target.closest('button[data-credential-remove]');
+      if (btn) removeCredential(Number(btn.dataset.credentialRemove)).catch(() => {});
     });
 
     /* ---------- 飞行区域选区画板 ---------- */
@@ -1042,6 +1387,7 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
     bindEvents();
     setView('mine');
     await loadMine();
+    await loadCredentials();
   }
 
   return {
@@ -1055,6 +1401,10 @@ export function mountApplicantPortal({ auth, client, applicationService, complia
       adapter = null;
       pickerReady = false;
       mapInitializing = false;
+      pendingCancelId = null;
+      credentials = [];
+      currentApp = null;
+      $('apAttachmentSection').hidden = true;
       refAreas = [];
       currentRing = [];
       $('apDetail').hidden = true;

@@ -263,6 +263,10 @@ export function mountFlow({ service, config }) {
         ['飞行窗口', formatRange(current.start_time, current.end_time)],
         ['冲突级别', current.conflict_level || 'unchecked'],
       ];
+      if (Array.isArray(current.drones) && current.drones.length) {
+        rows.push(['机型明细', current.drones.map(d =>
+          `${d.model_name || '—'} × ${d.quantity ?? 0} 架`).join('；')]);
+      }
       if (current.risk_level && current.risk_level !== 'unrated') {
         const rm = RISK_META[current.risk_level] || RISK_META.unrated;
         rows.push(['风险等级', `${rm.label}${current.risk_score != null ? ` · ${current.risk_score}` : ''}`]);
@@ -570,6 +574,7 @@ export function mountFlow({ service, config }) {
     cancel: { label: '取消申请', cls: '', ico: 'close' },
     revise: { label: '退回修改', cls: '', ico: 'edit' },
     remove: { label: '删除草稿', cls: 'danger', ico: 'trash' },
+    export: { label: '导出申报包（PDF）', cls: '', ico: 'download' },
   };
 
   function renderActions() {
@@ -582,6 +587,7 @@ export function mountFlow({ service, config }) {
     if (a.canCancel) keys.push('cancel');
     if (a.canRevise) keys.push('revise');
     if (a.canDelete) keys.push('remove');
+    if (currentId()) keys.push('export');
 
     const box = $('actionBtns');
     box.replaceChildren();
@@ -784,6 +790,29 @@ export function mountFlow({ service, config }) {
           return;
         }
         throw err;
+      }
+    });
+  }
+
+  async function exportPackage(btn) {
+    const id = currentId();
+    if (!id) return;
+    await withBusy(btn, async () => {
+      try {
+        const blob = await service.exportPackage(id);
+        const no = String(current?.application_no || `APP${id}`)
+          .replace(/[^\w\u4e00-\u9fa5-]/g, '_');
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${no}_申报包.pdf`;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1500);
+        toast('申报包 PDF 已开始下载');
+      } catch (err) {
+        toast(`导出失败：${err.message || err}`, 4200);
       }
     });
   }
@@ -1013,6 +1042,7 @@ export function mountFlow({ service, config }) {
       if (key === 'save') withBusy(btn, () => saveDraft());
       else if (key === 'precheck') runPrecheck(btn);
       else if (key === 'submit') submitApplication(btn);
+      else if (key === 'export') exportPackage(btn);
       else simpleAction(btn, key);
     });
 

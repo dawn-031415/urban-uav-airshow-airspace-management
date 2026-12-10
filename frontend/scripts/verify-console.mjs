@@ -179,6 +179,8 @@ try {
     pendingBadgeText: document.getElementById('pendingReviewBadge').textContent.trim(),
     reviewBannerCount: document.querySelector('#cReviewBanner .review-banner-count')
       ?.textContent.trim(),
+    reviewerPanelHidden: document.getElementById('cReviewerPanel').hidden,
+    reviewerRows: document.querySelectorAll('#cReviewerList .reg-review-row').length,
   }))()`);
   // 页面内带 token 读真实预审队列条数，用于校验徽章文本（防 undefined 回归）。
   const realQueueCount = await evalJs(`(async () => {
@@ -230,6 +232,10 @@ try {
   });
   check('四个视图互斥：运行概览显示时其他面板全部隐藏', () => {
     assert.deepEqual(overview.visiblePanels, ['consolePanel']);
+  });
+  check('内部预审员登录后管理卡片隐藏（角色守卫）', () => {
+    assert.equal(overview.reviewerPanelHidden, true);
+    assert.equal(overview.reviewerRows, 0);
   });
 
   /* ---------- 独立合规预审（纯读） ---------- */
@@ -331,9 +337,30 @@ try {
   });
   await shot('18_区域登记_切换回归.png');
 
-  /* ---------- 申请者服务门户：独立前端 + 角色守卫 ---------- */
+  /* ---------- 系统管理员：内部预审员管理卡片可见 ---------- */
   assert.ok(await clickJs('#btnLogout'), '退出内部工作台按钮可点击');
   await until('!document.getElementById("loginView").hidden', '内部工作台已退出到登录页');
+  assert.ok(await clickJs('.demo-chip[data-user="admin01"]'), '系统管理员演示账号可点击');
+  assert.ok(await clickJs('#btnLogin'), '系统管理员登录按钮可点击');
+  await until('!document.getElementById("workbenchView").hidden '
+    + '&& document.querySelectorAll("#cKpiGrid .kpi-card").length === 8',
+  '系统管理员运行概览加载完成', 20000);
+  await sleep(500);
+  const adminCard = await evalJs(`(() => ({
+    hidden: document.getElementById('cReviewerPanel').hidden,
+    rows: document.querySelectorAll('#cReviewerList .reg-review-row').length,
+    createButton: !!document.getElementById('cBtnCreateReviewer'),
+  }))()`);
+  check('系统管理员可见内部预审员管理卡片与创建入口', () => {
+    assert.equal(adminCard.hidden, false);
+    assert.equal(adminCard.createButton, true);
+    assert.ok(adminCard.rows >= 0);
+  });
+  await shot('22_内部预审员管理卡片.png');
+  assert.ok(await clickJs('#btnLogout'), '系统管理员退出按钮可点击');
+  await until('!document.getElementById("loginView").hidden', '内部工作台已退出到登录页');
+
+  /* ---------- 申请者服务门户：独立前端 + 角色守卫 ---------- */
   await cmd('Page.navigate', { url: `${DEV_URL}applicant.html` });
   await until('window.__APPLICANT_BOOTED__ === true '
     + '&& !document.getElementById("apLoginView").hidden', '申请者门户入口启动');
@@ -361,6 +388,9 @@ try {
     kpis: [...document.querySelectorAll('#apKpis .ap-kpi')].map(k => k.querySelector('span').textContent),
     cards: document.querySelectorAll('#apAppList .ap-app-card').length,
     reviewControls: document.querySelectorAll('[id="btnApprove"], [id="btnReject"], [id="reviewCard"]').length,
+    cancelModal: !!document.getElementById('apCancelModal'),
+    cancelWarning: document.querySelector('#apCancelModal p')?.textContent || '',
+    droneRows: document.querySelectorAll('#apDrones .ap-drone-item').length,
     overflow: document.documentElement.scrollWidth - window.innerWidth,
   }))()`);
   console.log('  申请者门户:', JSON.stringify(portal));
@@ -373,6 +403,11 @@ try {
   check('申请者门户不出现预审 / 退回 / 队列等内部控件', () => {
     assert.equal(portal.reviewControls, 0);
     assert.ok(portal.overflow <= 1, `横向溢出 ${portal.overflow}px`);
+  });
+  check('取消弹窗与多机型动态行在门户中可用', () => {
+    assert.equal(portal.cancelModal, true);
+    assert.match(portal.cancelWarning, /不可恢复/);
+    assert.equal(portal.droneRows, 1);
   });
   await evalJs('window.scrollTo(0, 0); true');
   await sleep(250);

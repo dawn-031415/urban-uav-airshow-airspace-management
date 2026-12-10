@@ -331,6 +331,20 @@
           <div class="c-panel-body"><div id="cRegistrationList" class="list-stack"></div></div>
         </section>
 
+        <section id="cReviewerPanel" class="c-panel c-span-2" hidden>
+          <div class="c-panel-head"><div><h3>内部预审员管理</h3><p>仅系统管理员可创建内部预审员账号并停用 / 启用</p></div></div>
+          <div class="c-panel-body">
+            <form id="cReviewerForm" class="upload-row">
+              <input id="cReviewerUsername" class="input" placeholder="用户名" aria-label="内部预审员用户名">
+              <input id="cReviewerPassword" class="input" type="password" placeholder="初始密码" aria-label="内部预审员初始密码">
+              <input id="cReviewerRealName" class="input" placeholder="姓名" aria-label="内部预审员姓名">
+              <button type="submit" id="cBtnCreateReviewer" class="ghost">创建内部预审员</button>
+              <span id="cReviewerError" class="ap-error" hidden></span>
+            </form>
+            <div id="cReviewerList" class="list-stack"></div>
+          </div>
+        </section>
+
         <section class="c-panel">
           <div class="c-panel-head"><div><h3>未来 7 日起飞计划</h3><p>已提交 / 预审通过</p></div></div>
           <div class="c-panel-body flush"><div id="cUpcoming" class="list-stack"></div></div>

@@ -50,9 +50,35 @@ export const PURPOSES = Object.freeze([
 export const ATTACHMENT_CATEGORIES = Object.freeze([
   { value: 'plan', label: '飞行计划书' },
   { value: 'license', label: '执照' },
+  { value: 'pilot_license', label: '飞行员资格证' },
+  { value: 'uav_license', label: '无人机适航证明' },
   { value: 'insurance', label: '保险' },
   { value: 'other', label: '其他' },
 ]);
+
+/** 申报要素自检项（后端 DECLARATION_FIELDS 一一对应，均为选填、只 WARN）。 */
+export const DECLARATION_FIELDS = Object.freeze([
+  { key: 'takeoffSite', server: 'takeoff_site', label: '起降场地' },
+  { key: 'commContact', server: 'comm_contact', label: '通信联络' },
+  { key: 'freqBand', server: 'freq_band', label: '频率带宽' },
+  { key: 'surveillance', server: 'surveillance', label: '监视保障' },
+  { key: 'emergencyPlan', server: 'emergency_plan', label: '应急处置' },
+  { key: 'specialSupport', server: 'special_support', label: '特殊保障' },
+]);
+
+/** 统一三类 WARN 提示的展示模型；level 只透传，不复制规则判定。 */
+export function normalizeHint(raw) {
+  const h = raw || {};
+  return {
+    code: h.code || '',
+    level: String(h.level || 'INFO').toUpperCase(),
+    message: String(h.message || ''),
+    missingFields: Array.isArray(h.missing_fields) ? h.missing_fields : [],
+    filledCount: Number(h.filled_count) || 0,
+    attachmentCount: Number(h.attachment_count) || 0,
+    confirmed: Boolean(h.confirmed),
+  };
+}
 
 /** 规则编码 -> 业务名称，用于把预检明细翻译成可阅读的判定依据。 */
 export const RULE_NAMES = Object.freeze({
@@ -156,6 +182,9 @@ export function defaultApplicationForm({ now = new Date(), center } = {}) {
     isNight: false,
     ring: defaultRing(center),
     drones: [{ model_name: '', quantity: 8, operator_name: '', operator_license_no: '', operator_phone: '', remark: '' }],
+    takeoffSite: '', commContact: '', freqBand: '',
+    surveillance: '', emergencyPlan: '', specialSupport: '',
+    groundSafetyConfirmed: false,
   };
 }
 
@@ -185,6 +214,8 @@ export function toApplicationPayload(form) {
     is_night: Boolean(f.isNight),
     flight_area: toMultiPolygon(f.ring || []),
     drones,
+    ...Object.fromEntries(DECLARATION_FIELDS.map(({ key, server }) => [server, str(f[key])])),
+    ground_safety_confirmed: Boolean(f.groundSafetyConfirmed),
   };
 }
 
@@ -214,6 +245,16 @@ export function fromServerApplication(obj) {
       operator_phone: d.operator_phone || '',
       remark: d.remark || '',
     })),
+    ...Object.fromEntries(DECLARATION_FIELDS.map(({ key, server }) => [key, o[server] || ''])),
+    groundSafetyConfirmed: Boolean(o.ground_safety_confirmed),
+    attachments: Array.isArray(o.attachments) ? o.attachments : [],
+    hints: {
+      deadline: o.deadline_hint || null,
+      jurisdiction: o.jurisdiction_hint || null,
+      declaration: o.declaration_hint || null,
+      groundSafety: o.ground_safety_hint || null,
+      attachment: o.attachment_hint || null,
+    },
   };
 }
 
@@ -236,11 +277,20 @@ export function validateApplicationForm(form) {
   }
   const geo = validateRing(f.ring);
   if (!geo.ok) return { ok: false, field: 'appRing', reason: `飞行区域无效：${geo.reason}` };
+  const activeDrones = (f.drones || []).filter(d => str(d.model_name) || str(d.operator_name));
   for (const [i, d] of (f.drones || []).entries()) {
     if (!str(d.model_name) && !str(d.operator_name)) continue;
     if (!str(d.model_name)) return { ok: false, field: 'appDrones', reason: `第 ${i + 1} 行机型必填` };
     if (!str(d.operator_name)) return { ok: false, field: 'appDrones', reason: `第 ${i + 1} 行操作员必填` };
     if (num(d.quantity, 0) <= 0) return { ok: false, field: 'appDrones', reason: `第 ${i + 1} 行架数必须大于 0` };
+  }
+  // FR-031：手填总架数必须与各行合计一致（与后端 400 校验同口径）。
+  const droneSum = activeDrones.reduce((total, d) => total + num(d.quantity, 0), 0);
+  if (activeDrones.length && droneSum !== num(f.droneTotal, 0)) {
+    return {
+      ok: false, field: 'apDroneTotal',
+      reason: `各行合计 ${droneSum} 与总架数 ${num(f.droneTotal, 0)} 不一致`,
+    };
   }
   // 与后端保持一致：C-08 的申报时限 / 时段长度只是提示级冲突，不在这里硬阻断。
   const warnings = [];
@@ -383,6 +433,9 @@ export function availableActions(app, user) {
     canPrecheck: Boolean(a.id),
     canSubmit: draft && isOwner && Boolean(a.id),
     canCancel: submitted && isOwner,
+    // K-02/K-03：除草稿外五态均可硬删除取消；reviewer 无权限由后端 403 兜底。
+    canCancelHard: !draft && isOwner && Boolean(a.id)
+      && a.status !== STATUS.CANCELLED && a.status !== STATUS.EXPIRED,
     canRevise: (a.status === STATUS.REJECTED || a.status === STATUS.RETURNED) && isOwner,
     canReview: submitted && isReviewer,
     canUpload: draft && isOwner && Boolean(a.id),
@@ -459,6 +512,11 @@ export function createApplicationService(client, baseUrl = '/api') {
       client.post(`${APP}${id}/return/`, { opinion }),
     reject: (id, opinion) => client.post(`${APP}${id}/reject/`, { opinion }),
     cancel: id => client.post(`${APP}${id}/cancel/`),
+    cancelHard: (id, reason) => client.post(`${APP}${id}/cancel-hard/`,
+      { cancel_reason: String(reason || '').trim() }),
+    exportPackage: id => client.getBlob(`${APP}${id}/export-package/`),
+    downloadAttachment: (id, attachmentId) =>
+      client.getBlob(`${APP}${id}/attachments/${attachmentId}/download/`),
     revise: id => client.post(`${APP}${id}/revise/`),
     upload: (id, file, category) => {
       const fd = new FormData();
